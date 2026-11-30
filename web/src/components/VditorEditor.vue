@@ -7,6 +7,7 @@ import { useThemeStore } from '@/stores/theme'
 import { vditorPreviewTheme, vditorThemeOf } from '@/utils/vditorTheme'
 import {
   bindVditorCopyDelegate,
+  bindVditorPreviewLinks,
   hardenVditorInlineHandlers,
   observeVditorInlineHandlers,
 } from '@/utils/vditorCsp'
@@ -37,6 +38,7 @@ let editorReady = false
 // 严格 CSP 下 Vditor 的内联事件处理器会被拦截，这里用监听 + 委托代替
 let stopObserving = () => {}
 let unbindCopy = () => {}
+let unbindPreviewLinks = () => {}
 // Vditor 构造是异步的：初始化完成前收到的值先暂存，after 回调里统一写入
 let pendingValue = null
 let internalUpdate = false
@@ -155,11 +157,14 @@ onMounted(() => {
   // 预览面板会反复重绘，持续剥掉内联事件处理器并用事件委托接管复制按钮
   stopObserving = observeVditorInlineHandlers(holder.value)
   unbindCopy = bindVditorCopyDelegate(holder.value)
+  // 预览面板里的链接新窗口打开，避免写一半跳走丢草稿
+  unbindPreviewLinks = bindVditorPreviewLinks(holder.value)
 })
 
 onBeforeUnmount(() => {
   stopObserving()
   unbindCopy()
+  unbindPreviewLinks()
   try {
     editor?.destroy?.()
   } catch {

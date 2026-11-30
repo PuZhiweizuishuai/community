@@ -25,6 +25,42 @@ export function hardenVditorInlineHandlers(root) {
 }
 
 /**
+ * 正文里的超链接统一在新标签页打开：读者点外链不会把当前问答冲掉。
+ * 页内锚点（`#xxx`）保持原样，否则「跳到本页某节」会多开一个标签页。
+ * 与 ChatMarkdown 的 harden() 保持一致：外链都带 noopener / noreferrer / nofollow。
+ */
+export function openVditorLinksInNewTab(root) {
+  if (!root) return
+  root.querySelectorAll('a[href]').forEach((link) => {
+    const href = link.getAttribute('href') || ''
+    if (href.startsWith('#')) return
+    link.setAttribute('target', '_blank')
+    link.setAttribute('rel', 'noopener noreferrer nofollow')
+  })
+}
+
+/**
+ * 编辑器「预览」面板里的链接也要新窗口打开：预览由 Vditor 反复重绘，
+ * 直接改属性会和它的渲染抢 DOM，因此用事件委托在点击时拦下来。
+ * 只认 `.vditor-preview`，编辑区（IR / wysiwyg）里的点击仍然交给 Vditor 定位光标。
+ * @returns {() => void} 取消监听的函数
+ */
+export function bindVditorPreviewLinks(root) {
+  if (!root) return () => {}
+  const onClick = (event) => {
+    const link = event.target?.closest?.('.vditor-preview a[href]')
+    if (!link) return
+    const href = link.getAttribute('href') || ''
+    if (href.startsWith('#') || /^\s*javascript:/i.test(href)) return
+    event.preventDefault()
+    event.stopPropagation()
+    window.open(href, '_blank', 'noopener,noreferrer')
+  }
+  root.addEventListener('click', onClick, true)
+  return () => root.removeEventListener('click', onClick, true)
+}
+
+/**
  * 持续处理动态渲染的内容（编辑器预览面板会反复重绘）。
  * 用 rAF 节流，避免每次 DOM 变更都全量查询。
  * @returns {() => void} 取消监听的函数

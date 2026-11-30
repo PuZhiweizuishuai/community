@@ -1,5 +1,81 @@
 # 更新日志（Changelog）
 
+## 2026-11-30 · 正文超链接恢复蓝色，外链改为新标签页打开
+
+### 问题
+
+Vditor 渲染出来的正文超链接是黑的，和普通正文一个颜色，读者根本看不出哪里能点。原因是 Tailwind 4 的 preflight 里有 `a { color: inherit; text-decoration: inherit }`，而 Vditor 的内容主题（`content-theme/light|dark`）只定义了 `.vditor-linkcard a`，**没有**给正文 `a` 上色，于是链接直接继承了正文色。
+
+顺带：点正文里的外链会直接把当前问答顶掉，回来还得重新翻。
+
+### 前端
+
+- `assets/main.css`
+  - 新增 `.markdown-body a, .vditor-reset a`：**只用品牌色区分，不加下划线**（`text-decoration: none` 显式压掉 preflight 的 `inherit`，链接落在 `<u>` 里也不会被带下划线）；hover 用 `--brand-strong`（夜间为更亮的 `#a5b4fc`）。`.vditor-reset` 一并覆盖，编辑器预览页也一致。
+  - `a.vditor-anchor`（Vditor 给标题注入的 `#` 锚点图标）保持 `color: inherit`，跟随标题色。
+  - `.markdown-toc a` 保持目录自身的层级配色，不被正文链接样式染色。
+  - 聊天气泡 `.chat-bubble-mine .markdown-body a` 补上 `:hover`：原规则与新增的 hover 规则同权重，不加会被 `--brand-strong` 覆盖成深色（品牌底色气泡里看不清）。
+- `utils/vditorCsp.js`
+  - 新增 `openVditorLinksInNewTab(root)`：渲染完成后给 `a[href]` 补 `target="_blank"` + `rel="noopener noreferrer nofollow"`；`#` 开头的页内锚点跳过（否则「跳到本页某节」会多开一页）。
+  - 新增 `bindVditorPreviewLinks(root)`：编辑器预览面板是 Vditor 反复重绘的，改属性会和它抢 DOM，所以改用捕获阶段的点击委托，只拦 `.vditor-preview a[href]`，`window.open(href, '_blank', 'noopener,noreferrer')`；编辑区（IR / wysiwyg）的点击不拦，仍交给 Vditor 定位光标。
+- `components/MarkdownView.vue`：`after` 回调里在 `hardenVditorInlineHandlers` 之后调用 `openVditorLinksInNewTab`，覆盖问题正文、评论、后台预览等所有走 MarkdownView 的地方。
+- `components/VditorEditor.vue`：挂载时绑定 `bindVditorPreviewLinks`，卸载时解绑——写一半点预览里的链接不会丢草稿。
+- `components/ChatMarkdown.vue` 未改动：它自己的 `harden()` 早就给聊天消息里的链接加了 `target`/`rel`。
+
+### 验证（构建产物 CSS + Vditor 主题 CSS，Edge）
+
+| 场景 | 计算样式 |
+| --- | --- |
+| 正文外链（日间） | `rgb(79, 70, 229)` = `#4f46e5`，`text-decoration: none` |
+| 正文外链（夜间） | `rgb(129, 140, 248)` = `#818cf8`（切换有 0.15s 过渡） |
+| 标题 `#` 锚点图标 | `inherit`（标题色），无下划线 |
+| 本人气泡内链接 | `#fff`，无下划线，hover 仍为白 |
+| 他人气泡内链接 | 品牌色，无下划线 |
+| `<u>` 行内文字里的链接 | 文字 `rgb(31,41,55)` 带下划线，链接 `#4f46e5` 且无下划线 |
+
+新标签页：`.vditor-preview` 外链 `window.open(url, '_blank', 'noopener,noreferrer')` 且页面不跳转；`#h-1` 与 `javascript:` 不拦截；`.vditor-ir` 编辑区链接不拦截。`openVditorLinksInNewTab` 实测给外链写入 `target=_blank` / `rel=noopener noreferrer nofollow`，页内锚点保持 `target=null`。
+
+`npm run build` 通过、ESLint 无告警，已同步 `src/main/resources/static`。
+
+## 2026-11-30 · 问题详情页：右栏滚完后目录浮动跟随
+
+### 问题
+
+问题详情页右侧栏依次是发起人、目录、相关问题、推广。正文比这一栏长得多，往下读时整栏都滚出视口、右边留一片空白，读者想跳到下一节只能滚回顶部。
+
+### 方案
+
+作者、目录、相关问题、推广**保持原有排版随页面滚动**（不整栏吸顶）；只有当右侧栏的内容整体滚出视口、右边真正变空白时，才把目录卡片浮到右列固定在页头下方，继续跟随阅读；滚回上方、右栏重新露出时立刻回到文档流原位。
+
+### 前端
+
+- `components/MarkdownToc.vue`
+  - 新增浮动逻辑：`syncFloat()` 在滚动（`requestAnimationFrame` 节流）与 `resize` 时判断——右栏**内容底边**越过 `--app-header-offset + 12px` 就加 `toc-card--float` 并写入 `left / width / top`（对齐原栏位），`floatDocBottom` 记录进入浮动瞬间的右栏底部文档坐标，往回滚时据此复位，避免抖动。
+  - 注意不能拿 `aside.getBoundingClientRect().bottom` 当右栏底边：右栏是栅格项、默认 `stretch`，高度会被拉到和正文一样高，永远「没滚完」；必须取 `lastElementChild` 的底边。
+  - 到达正文末尾时 `top` 收到 `容器底边 - 卡片高度`，目录贴着正文底边滑走，不压页脚。
+  - 目录项点击改为在**捕获阶段**接管：Vditor 的 `outlineRender` 自带跳转用 `idElement.offsetTop` 直接滚到视口顶端，标题会被吸顶导航挡住；现在按 `--app-header-offset` 预留偏移，并用 `scrollTo({behavior:'smooth'})`（尊重 `prefers-reduced-motion`），点击后立即点亮当前项。折叠箭头（`.vditor-outline__action`）不拦截，仍交给 Vditor。
+  - 目录项与标题按文档顺序一一对应，高亮用**下标**定位，避免「正文分多段渲染时 Vditor 各自从 1 编号、id 重复」导致点亮错条目；滚动高亮改 rAF 节流；偏移量从 CSS 变量读取并缓存。
+  - 标题去掉重复的 indigo 竖条（`.section-title` 自带 `::before` 品牌竖条）。
+- `views/QuestionView.vue`：无改动（`<aside>` 保持原样，行高、栏位都不动）。
+- `assets/main.css`
+  - 新增 `--app-header-offset: 5.5rem`（吸顶导航占位），吸顶/锚点统一读它。
+  - 新增 `.toc-card--float`：`position: fixed` + `z-index: 30`（低于 header 的 40）+ `max-height: calc(100dvh - 偏移 - 2rem)` + 淡入；长目录在卡片内部滚动，不撑出视口。
+  - `.markdown-body` 标题加 `scroll-margin-top: var(--app-header-offset)`，正文内锚点也不会被导航挡住。
+
+### 效果（1440×900，26 个标题的模拟长文）
+
+| 滚动位置 | 右栏状态 | 目录 |
+| --- | --- | --- |
+| 0 ~ 约 1200px | 发起人 / 目录 / 相关问题 / 推广依次正常滚走 | 随页面滚走 |
+| 约 1300px 起 | 右侧空白 | 固定 `top: 100px`，`left/width` 与原栏位一致（1020/290），内部可滚动 |
+| 页面底部 | 正文结束 | 贴住正文底边，不盖页脚 |
+
+整过程 `document.scrollHeight` 恒为 4297（浮动不改变页面高度，不会跳）；向上滚回右栏露出即恢复文档流；`<1024px` 完全不浮动。
+
+### 验证
+
+`npm run build` 通过、ESLint 无告警，已同步 `src/main/resources/static`。
+
 ## 2026-11-24 · 问题详情移动端：评论框工具栏不再挤占编辑区
 
 ### 问题

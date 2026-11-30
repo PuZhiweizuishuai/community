@@ -4,7 +4,11 @@ import Vditor from 'vditor'
 import 'vditor/dist/index.css'
 import { useThemeStore } from '@/stores/theme'
 import { vditorPreviewTheme, vditorThemeOf } from '@/utils/vditorTheme'
-import { bindVditorCopyDelegate, hardenVditorInlineHandlers } from '@/utils/vditorCsp'
+import {
+  bindVditorCopyDelegate,
+  hardenVditorInlineHandlers,
+  openVditorLinksInNewTab,
+} from '@/utils/vditorCsp'
 
 const theme = useThemeStore()
 
@@ -31,6 +35,8 @@ async function render() {
     after: () => {
       // 剥掉 Vditor 注入的内联事件处理器（严格 CSP 下会被拦截），改用委托复制
       hardenVditorInlineHandlers(el.value)
+      // 正文外链统一新标签页打开，页内锚点保持原样
+      openVditorLinksInNewTab(el.value)
       emit('rendered', el.value)
     },
   })

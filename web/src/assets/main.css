@@ -32,6 +32,9 @@
   --radius-card: 16px;
   --radius-pill: 999px;
 
+  /* 吸顶导航高度（AppHeader 实际高度 + 留白）：目录吸顶与锚点跳转都靠它避让 */
+  --app-header-offset: 5.5rem;
+
   --text-body: #1f2937;
   --text-strong: #111827;
   --text-base: #4b5563;
@@ -190,6 +193,37 @@ a.surface:hover,
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+/* 问题详情目录：右侧栏（作者 / 目录 / 相关问题 / 推广）全部滚出视口、右边变空白之后，
+   由 MarkdownToc.vue 加上 .toc-card--float，把目录浮到右列固定显示。
+   left / width / top 由脚本按所在栏位写入，这里只管浮起来的观感。 */
+.toc-card--float {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--app-header-offset) - 2rem);
+  box-shadow: var(--shadow-3);
+  animation: toc-float-in 0.2s ease-out;
+}
+/* 长目录在浮动卡片内部滚动，不撑出视口 */
+.toc-card--float .markdown-toc {
+  min-height: 0;
+  overflow-y: auto;
+}
+@keyframes toc-float-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toc-card--float {
+    animation: none;
+  }
 }
 
 /* 统一的区块标题：左侧品牌色竖条 */
@@ -668,10 +702,11 @@ a.surface:hover,
 .chat-bubble-mine .markdown-body th {
   color: #ffffff;
 }
-.chat-bubble-mine .markdown-body a {
+/* 本人气泡是品牌底色，内部链接保持白色（含 hover，否则会被正文的 brand-strong 覆盖） */
+.chat-bubble-mine .markdown-body a,
+.chat-bubble-mine .markdown-body a:hover {
   color: #ffffff;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
 }
 .chat-bubble-mine .markdown-body :not(pre) > code {
   background: rgb(255 255 255 / 20%);
@@ -1167,6 +1202,30 @@ svg.lucide {
   color: var(--text-body);
   overflow-wrap: anywhere;
 }
+/* 正文链接：Tailwind 的 preflight 会给 a 设 color/text-decoration: inherit，
+   而 Vditor 的内容主题并不提供链接色，渲染出来会和正文同色（看着像不能点）。
+   这里只靠品牌色区分，不加下划线；.vditor-reset 一并覆盖，编辑器预览页也一致。
+   text-decoration 显式写 none 是为了压掉 preflight 的 inherit（比如链接落在带下划线的行内）。 */
+.markdown-body a,
+.vditor-reset a {
+  color: var(--brand);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.markdown-body a:hover,
+.vditor-reset a:hover {
+  color: var(--brand-strong);
+}
+/* Vditor 给标题注入的锚点图标（#）不是正文链接，跟随标题色 */
+.markdown-body a.vditor-anchor,
+.vditor-reset a.vditor-anchor {
+  color: inherit;
+}
+/* 目录里克隆的标题可能自带链接，保持目录本身的层级配色 */
+.markdown-toc a {
+  color: inherit;
+  text-decoration: none;
+}
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
@@ -1174,6 +1233,10 @@ svg.lucide {
   font-weight: 700;
   line-height: 1.35;
   color: var(--text-strong);
+}
+/* 正文锚点跳转（目录点击、[TOC] 链接）要避开吸顶导航，否则标题会被导航遮住 */
+.markdown-body :where(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: var(--app-header-offset);
 }
 .markdown-body h1 {
   font-size: 1.6rem;
