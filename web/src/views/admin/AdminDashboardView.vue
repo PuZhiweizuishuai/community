@@ -1,11 +1,9 @@
-<script setup>
+﻿<script setup>
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  ArrowUpRight,
   ChevronRight,
   Database,
-  Flag,
   FolderOpen,
   Gauge,
   ListTree,
@@ -25,6 +23,7 @@ import { adminApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import EChart from '@/components/EChart.vue'
 import Pagination from '@/components/Pagination.vue'
+import DashboardReviewReports from '@/components/admin/DashboardReviewReports.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -168,45 +167,6 @@ const cards = computed(() => {
   return items.map((item) => ({ ...item, link: Boolean(item.to) && session.can(item.permission) }))
 })
 
-const pendingTiles = computed(() => [
-  {
-    key: 'question',
-    label: '待审核问题',
-    value: pending.value.question,
-    icon: MessageCircleQuestion,
-    grad: 'from-amber-500 to-orange-500',
-    valueClass: Number(pending.value.question) > 0 ? 'text-amber-600' : 'ui-text-strong',
-    to: '/admin/reviews?type=question&status=0',
-  },
-  {
-    key: 'comment',
-    label: '待审核评论',
-    value: pending.value.comment,
-    icon: MessageCircle,
-    grad: 'from-sky-500 to-cyan-500',
-    valueClass: Number(pending.value.comment) > 0 ? 'text-amber-600' : 'ui-text-strong',
-    to: '/admin/reviews?type=comment&status=0',
-  },
-  {
-    key: 'topic',
-    label: '待审核话题',
-    value: pending.value.topic,
-    icon: Tags,
-    grad: 'from-violet-500 to-fuchsia-500',
-    valueClass: Number(pending.value.topic) > 0 ? 'text-amber-600' : 'ui-text-strong',
-    to: '/admin/reviews?type=topic&status=0',
-  },
-  {
-    key: 'total',
-    label: '待处理合计',
-    value: pending.value.total,
-    icon: ShieldCheck,
-    grad: 'from-indigo-500 to-violet-500',
-    valueClass: 'ui-text-brand',
-    to: '/admin/reviews',
-  },
-])
-
 const systemRows = computed(() => [
   {
     label: '用户注册',
@@ -235,30 +195,6 @@ const systemRows = computed(() => [
     enabled: Boolean(system.value.mailEnabled),
     on: '已启用',
     off: '未启用',
-  },
-])
-
-const reportTiles = computed(() => [
-  {
-    key: 'pending',
-    label: '待处理举报',
-    value: reports.value.pending,
-    valueClass: Number(reports.value.pending) > 0 ? 'text-amber-600' : 'ui-text-strong',
-    to: '/admin/reports?status=0',
-  },
-  {
-    key: 'accepted',
-    label: '已受理',
-    value: reports.value.accepted,
-    valueClass: 'text-emerald-600',
-    to: '/admin/reports?status=1',
-  },
-  {
-    key: 'rejected',
-    label: '已驳回',
-    value: reports.value.rejected,
-    valueClass: 'ui-text-strong',
-    to: '/admin/reports?status=2',
   },
 ])
 
@@ -438,113 +374,14 @@ const option = computed(() => {
     </div>
 
     <div class="grid gap-4 xl:grid-cols-3">
-      <section class="surface relative overflow-hidden p-5 xl:col-span-2">
-        <div
-          class="pointer-events-none absolute -right-16 -top-20 size-48 rounded-full bg-gradient-to-br from-amber-400/10 to-orange-500/5 blur-2xl"
-        />
-        <div class="relative flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 class="section-title">审核与举报</h2>
-            <p class="mt-1 text-xs ui-text-muted">审核待办与用户举报的处理状态</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <span v-if="!system.reviewEnabled" class="badge badge-ghost badge-sm">审核已关闭</span>
-            <RouterLink v-if="canReview" to="/admin/reviews" class="btn btn-primary btn-sm">
-              <ShieldCheck class="size-4" />前往审核
-            </RouterLink>
-          </div>
-        </div>
-
-        <div class="relative mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <component
-            :is="canReview ? RouterLink : 'div'"
-            v-for="tile in pendingTiles"
-            :key="tile.key"
-            :to="canReview ? tile.to : undefined"
-            class="flex items-center justify-between gap-3 rounded-xl border ui-border p-3"
-            :class="canReview ? 'transition hover:border-indigo-300 hover:bg-slate-50' : ''"
-          >
-            <div class="min-w-0">
-              <p class="text-xs font-medium ui-text-muted">{{ tile.label }}</p>
-              <p class="mt-1 text-2xl font-bold tabular-nums" :class="tile.valueClass">
-                {{ formatNumber(tile.value) }}
-              </p>
-            </div>
-            <span
-              class="grid size-10 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-white"
-              :class="tile.grad"
-            >
-              <component :is="tile.icon" class="size-5" />
-            </span>
-          </component>
-        </div>
-
-        <div
-          class="relative mt-3 flex flex-wrap items-center justify-between gap-2 text-xs ui-text-muted"
-        >
-          <p class="flex items-center gap-1.5">
-            <span
-              class="inline-flex size-1.5 rounded-full"
-              :class="
-                !data
-                  ? 'bg-slate-300'
-                  : Number(pending.total) > 0
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-500'
-              "
-            />
-            {{
-              !data
-                ? '正在加载审核状态…'
-                : Number(pending.total) > 0
-                  ? '存在待处理内容，建议尽快完成审核'
-                  : '当前没有待审核内容，状态良好'
-            }}
-          </p>
-          <RouterLink
-            v-if="canReview && Number(pending.total) > 0"
-            to="/admin/reviews"
-            class="inline-flex items-center gap-0.5 ui-text-brand"
-          >
-            立即处理<ArrowUpRight class="size-3" />
-          </RouterLink>
-        </div>
-
-        <div class="relative mt-4 border-t ui-border pt-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="flex items-center gap-1.5 text-sm font-semibold ui-text-strong">
-                <Flag class="size-4 text-rose-500" />举报处理
-              </h3>
-              <p class="mt-0.5 text-xs ui-text-muted">
-                共 {{ formatNumber(reports.total) }} 条举报，用户可在问题与评论区举报违规内容
-              </p>
-            </div>
-            <RouterLink
-              v-if="canManageReports"
-              to="/admin/reports"
-              class="btn btn-ghost btn-xs ui-text-brand"
-            >
-              前往举报管理<ArrowUpRight class="size-3.5" />
-            </RouterLink>
-          </div>
-          <div class="mt-3 grid gap-2 sm:grid-cols-3">
-            <component
-              :is="canManageReports ? RouterLink : 'div'"
-              v-for="tile in reportTiles"
-              :key="tile.key"
-              :to="canManageReports ? tile.to : undefined"
-              class="rounded-lg ui-bg-soft p-3"
-              :class="canManageReports ? 'transition hover:bg-slate-50' : ''"
-            >
-              <p class="text-xs ui-text-muted">{{ tile.label }}</p>
-              <p class="mt-1 text-xl font-bold tabular-nums" :class="tile.valueClass">
-                {{ formatNumber(tile.value) }}
-              </p>
-            </component>
-          </div>
-        </div>
-      </section>
+      <DashboardReviewReports
+        :pending="pending"
+        :reports="reports"
+        :review-enabled="Boolean(system.reviewEnabled)"
+        :can-review="canReview"
+        :can-manage-reports="canManageReports"
+        :loaded="Boolean(data)"
+      />
 
       <section class="surface p-5">
         <div>

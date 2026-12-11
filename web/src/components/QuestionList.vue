@@ -7,7 +7,7 @@ import { useMetaStore } from '@/stores/meta'
 /** 后端某些列表可能没带作者，缺数据时退化为纯文本，避免出现 /user/undefined */
 const authorPath = (item) => (item.user?.userId ? `/user/${item.user.userId}` : null)
 
-const props = defineProps({
+defineProps({
   items: { type: Array, default: () => [] },
   showStatus: { type: Boolean, default: false },
   moderator: { type: Boolean, default: false },

@@ -118,8 +118,9 @@ public class DiscoverApiController {
             data.put("topics", new PaginationDto<TagClass>());
             return ResultDTO.okOf(data);
         }
-        // LIKE 搜索：关键字长度与通配符清洗在 Service 内完成
-        PaginationDto<QuestionDto> questions = questionService.searchQuestion(keyword, page, size);
+        // 关键字长度为 0 或超限时由 Service 返回空结果；登录用户会额外搜到自己可访问的私有话题
+        PaginationDto<QuestionDto> questions = questionService.searchQuestion(
+                keyword, page, size, AuthUtil.currentUser(request));
         questions.setSearch(keyword);
         PaginationDto<User> users = userService.searchUser(keyword, page,
                 "user".equals(type) ? size : "5");

@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.PaginationDto;
@@ -87,6 +88,7 @@ public class TagAdminApiController {
     }
 
     @PostMapping("/delete")
+    @AdminOperation(value = "delete_tag", target = "tag")
     public ResultDTO<Map<String, Object>> delete(@Valid @RequestBody IdRequest body,
                                                  HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);

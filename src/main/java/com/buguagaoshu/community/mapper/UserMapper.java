@@ -132,6 +132,29 @@ public interface UserMapper extends BaseMapper<User> {
     int updateUserFansCount(User user);
 
     // ------------------------------------------------------------------
+    // 列表页作者信息：展示投影，排除 password / email 等敏感列
+    // ------------------------------------------------------------------
+
+    /** 展示列：列表 / 详情页装配作者信息所需字段，不含密码与邮箱 */
+    String DISPLAY_COLUMNS = "id, userId, userName, age, birthday, sex, school, major, creationTime, lastTime, " +
+            "headUrl, userTopPhotoUrl, simpleSelfIntroduction, selfIntroduction, likes, " +
+            "followCount, fansCount, likeCount, showFollowQuestions, showFollowTopics, showFans, showFollowingUsers";
+
+    /**
+     * 列表页作者信息批量装配
+     */
+    @Select("<script>select " + DISPLAY_COLUMNS + " from users where id in " +
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach></script>")
+    List<User> selectDisplayByIds(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 按昵称批量查询用户：用于 @提及 通知解析
+     */
+    @Select("<script>select " + DISPLAY_COLUMNS + " from users where userName in " +
+            "<foreach collection='names' item='name' open='(' separator=',' close=')'>#{name}</foreach></script>")
+    List<User> selectByUserNames(@Param("names") Collection<String> names);
+
+    // ------------------------------------------------------------------
     // 用户搜索：FULLTEXT(ngram) 布尔模式，保留 SQL
     // ------------------------------------------------------------------
 
@@ -161,6 +184,12 @@ public interface UserMapper extends BaseMapper<User> {
             </script>
             """)
     List<UserBanStatus> selectBanStatusByUserIds(@Param("userIds") Collection<Long> userIds);
+
+    /**
+     * 注册时间：反滥用守卫判断「新用户」只需要这一列，避免整行加载
+     */
+    @Select("select creationTime from users where id = #{id}")
+    Long selectCreationTime(@Param("id") long id);
 
     /** 当前生效的封禁用户数：永久封禁 + 临时封禁未到期 */
     @Select("SELECT COUNT(*) FROM users WHERE banType = 2 OR (banType = 1 AND banEndTime > #{now})")

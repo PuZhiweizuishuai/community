@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { History, Search, X } from '@lucide/vue'
 import { discoverApi, assetUrl } from '@/api'
+import { useSessionStore } from '@/stores/session'
 import { addHistory, clearHistory, getHistory, removeHistory } from '@/utils/searchHistory'
 import QuestionList from '@/components/QuestionList.vue'
 import Pagination from '@/components/Pagination.vue'
@@ -11,6 +12,7 @@ import Avatar from '@/components/Avatar.vue'
 
 const route = useRoute()
 const router = useRouter()
+const session = useSessionStore()
 const keyword = computed(() => route.params.keyword || '')
 const type = computed(() => route.query.type || 'question')
 const page = computed(() => route.query.page || '1')
@@ -18,6 +20,8 @@ const input = ref(keyword.value)
 const data = ref(null)
 const loading = ref(false)
 const history = ref(getHistory())
+// 登录用户的问题搜索结果会包含其可访问的私有话题内容（已加入 / 吧务 / 自己创建）
+const includePrivate = computed(() => session.loggedIn && type.value === 'question')
 
 watch(keyword, (value) => {
   input.value = value
@@ -115,6 +119,7 @@ function visibilityLabel(visibility) {
 
         <p v-if="keyword" class="mb-3 text-xs ui-text-muted">
           共找到 {{ pagination?.allCount ?? 0 }} 条{{ typeLabel }}结果
+          <span v-if="includePrivate" class="ml-0.5">· 已包含你可访问的私有话题内容</span>
         </p>
 
         <div v-if="loading && !data" class="surface empty-state">正在搜索…</div>

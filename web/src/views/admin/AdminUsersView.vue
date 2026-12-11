@@ -1,8 +1,8 @@
-<script setup>
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+﻿<script setup>
+import { computed, ref } from 'vue'
 import { Ban, ChevronDown, Crown, History, KeyRound, LockOpen, ShieldCheck, UserRound, X } from '@lucide/vue'
 import { adminApi } from '@/api'
+import { useAdminList } from '@/composables/useAdminList'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -10,25 +10,22 @@ import Avatar from '@/components/Avatar.vue'
 import Pagination from '@/components/Pagination.vue'
 import { formatDateTime, parseUserAgent } from '@/utils/format'
 
-const route = useRoute()
-const router = useRouter()
 const toast = useToastStore()
 const confirm = useConfirmStore()
 const session = useSessionStore()
-const page = computed(() => route.query.page || '1')
-const data = ref(null)
+
+const { data, goPage, reload } = useAdminList(
+  (params, options) => adminApi.users(params, options),
+  { size: 20, routeName: 'admin-users' },
+)
+
 const canAssignRoles = computed(() => session.can('admin:user:role'))
 const canBan = computed(() => session.can('admin:user:ban'))
-
-async function load() {
-  data.value = await adminApi.users({ page: page.value, size: 20 })
-}
-watch(page, load, { immediate: true })
 
 async function setPower(user, power) {
   await adminApi.updateUserPower(user.id, power)
   toast.success('用户等级已更新')
-  await load()
+  await reload()
 }
 
 // ---------------- 角色分配 ----------------
@@ -65,7 +62,7 @@ async function saveRoles() {
     await adminApi.saveUserRoles(roleTarget.value.id, [...roleSelection.value])
     toast.success('角色已更新')
     roleTarget.value = null
-    await load()
+    await reload()
     // 被修改的可能就是当前登录账号，刷新后菜单与路由权限立即同步
     await session.refresh(true)
   } finally {
@@ -126,7 +123,7 @@ async function saveBan() {
     })
     toast.success(banForm.value.type === 2 ? '已永久封禁该用户' : '已临时封禁该用户')
     banTarget.value = null
-    await load()
+    await reload()
   } finally {
     banSaving.value = false
   }
@@ -141,7 +138,7 @@ async function unban(user) {
   if (!ok) return
   await adminApi.unbanUser(user.id)
   toast.success('已解除封禁')
-  await load()
+  await reload()
 }
 // ---------------- 登录历史 ----------------
 const historyTarget = ref(null)
@@ -251,7 +248,7 @@ async function confirmReset() {
         <tr v-if="!data?.data?.length"><td colspan="8" class="text-center ui-text-muted">暂无用户</td></tr>
       </tbody>
     </table>
-    <Pagination :pagination="data" @change="router.push({ name: 'admin-users', query: { page: $event } })" />
+    <Pagination :pagination="data" @change="goPage" />
   </div>
 
   <!-- 封禁用户 -->

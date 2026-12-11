@@ -200,16 +200,19 @@ public class ContentReportServiceImpl implements ContentReportService {
         detail.setReport(toDto(report, questionMap, commentMap, userMap));
 
         if (ReviewTargetTypeEnum.COMMENT.getType().equals(report.getTargetType())) {
-            try {
-                AdminCommentDetailDto commentDetail = adminCommentService.detail(report.getTargetId());
-                detail.setCommentDetail(commentDetail);
-                detail.setQuestion(commentDetail.getQuestion() != null
-                        ? commentDetail.getQuestion()
-                        : toQuestionDto(questionMap.get(report.getQuestionId()), userMap));
-            } catch (CustomizeException e) {
+            Comment comment = commentMap.get(report.getTargetId());
+            if (comment == null) {
                 // 评论可能已被彻底删除，仍返回举报快照与分析信息
                 detail.setQuestion(toQuestionDto(questionMap.get(report.getQuestionId()), userMap));
+                return detail;
             }
+            // 复用上面已批量加载的评论与问题，不再按 ID 二次查询
+            AdminCommentDetailDto commentDetail = adminCommentService.detail(
+                    comment, questionMap.get(comment.getQuestionId()));
+            detail.setCommentDetail(commentDetail);
+            detail.setQuestion(commentDetail.getQuestion() != null
+                    ? commentDetail.getQuestion()
+                    : toQuestionDto(questionMap.get(report.getQuestionId()), userMap));
         } else {
             detail.setQuestion(toQuestionDto(questionMap.get(report.getQuestionId()), userMap));
         }

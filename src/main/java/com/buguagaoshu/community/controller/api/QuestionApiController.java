@@ -3,6 +3,7 @@ package com.buguagaoshu.community.controller.api;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.cache.ClassificationCache;
 import com.buguagaoshu.community.captcha.CaptchaUtil;
+import com.buguagaoshu.community.component.ContentGuardService;
 import com.buguagaoshu.community.component.ViewCountBuffer;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.CommentDto;
@@ -36,6 +37,7 @@ import com.buguagaoshu.community.service.QuestionTagService;
 import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.TagClassService;
 import com.buguagaoshu.community.service.TopicAccessService;
+import com.buguagaoshu.community.service.UserBlockService;
 import com.buguagaoshu.community.util.AuthUtil;
 import com.buguagaoshu.community.util.IpUtil;
 import com.buguagaoshu.community.util.StringUtil;
@@ -75,6 +77,8 @@ public class QuestionApiController {
     private final ClassificationCache classificationCache;
     private final QuestionAccessService questionAccessService;
     private final TopicAccessService topicAccessService;
+    private final ContentGuardService contentGuardService;
+    private final UserBlockService userBlockService;
 
     public QuestionApiController(QuestionService questionService,
                                  QuestionContentService questionContentService,
@@ -87,7 +91,9 @@ public class QuestionApiController {
                                  TagClassService tagClassService,
                                  ClassificationCache classificationCache,
                                  QuestionAccessService questionAccessService,
-                                 TopicAccessService topicAccessService) {
+                                 TopicAccessService topicAccessService,
+                                 ContentGuardService contentGuardService,
+                                 UserBlockService userBlockService) {
         this.questionService = questionService;
         this.questionContentService = questionContentService;
         this.commentService = commentService;
@@ -100,6 +106,8 @@ public class QuestionApiController {
         this.classificationCache = classificationCache;
         this.questionAccessService = questionAccessService;
         this.topicAccessService = topicAccessService;
+        this.contentGuardService = contentGuardService;
+        this.userBlockService = userBlockService;
     }
 
     /**
@@ -124,6 +132,11 @@ public class QuestionApiController {
             throw new CustomizeException(question.getReviewStatus() == ReviewStatusEnum.REJECTED.getStatus()
                     ? CustomizeErrorCode.CONTENT_REVIEW_REJECTED
                     : CustomizeErrorCode.CONTENT_UNDER_REVIEW);
+        }
+        // 拉黑是双向屏蔽：任一方拉黑对方后，对方的内容按不存在处理
+        if (admin == null && user != null && question.getUserId() != user.getId()
+                && userBlockService.isBlockedEitherWay(user.getId(), question.getUserId())) {
+            throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
 
         QuestionAccessDto access = questionAccessService.resolve(toAccessQuestion(question), user, admin);
@@ -158,12 +171,12 @@ public class QuestionApiController {
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
-        // 正文统一走内容段落接口，受保护段落按访问者裁剪，description 不再随详情下发
+        // 正文统一走内容段落接口，受保护段落按访问者裁剪；
+        // 详情查询已不再读取遗留的 description 列，无需再手工置空
         List<QuestionContentDto> contents = access.canViewContent()
                 ? questionContentService.visibleContents(
                         question.getQuestionId(), question.getUserId(), user, admin != null)
                 : List.of();
-        question.setDescription(null);
         boolean canEdit = user != null && question.getUser() != null
                 && user.getId() == question.getUser().getId();
         // 详情页标签：访客只看到已通过标签，作者本人额外看到自己的待审核标签
@@ -216,7 +229,8 @@ public class QuestionApiController {
         }
         requireQuestionContent(question, user, admin);
         return ResultDTO.okOf(commentService.getCommentDtoByQuestionIdForQuestion(
-                questionId, page, size, CommentSortTypeEnum.getType(sort)));
+                questionId, page, size, CommentSortTypeEnum.getType(sort),
+                user == null ? null : user.getId()));
     }
 
     /**
@@ -307,6 +321,11 @@ public class QuestionApiController {
         String captcha = body.getCaptchaValue();
         if (!CaptchaUtil.ver(captcha, request)) {
             throw new CustomizeException(CustomizeErrorCode.CAPTCHA_REQUIRED);
+        }
+        boolean creating = body.getQuestionId() == null || body.getQuestionId() <= 0;
+        if (creating) {
+            // 发帖频率限制：新用户阈值更严，管理员不受限制
+            contentGuardService.checkQuestionRate(user);
         }
 
         List<QuestionContentCreateDTO> items = body.getContents();

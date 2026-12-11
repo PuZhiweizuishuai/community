@@ -10,7 +10,7 @@
     </parent>
     <groupId>com.buguagaoshu.community</groupId>
     <artifactId>community</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
     <name>community</name>
     <description>community</description>
 
@@ -23,6 +23,8 @@
         <awssdk.version>2.59.1</awssdk.version>
         <!-- 3.x 分支适配 Spring Boot 4 / Spring Framework 7 -->
         <springdoc.version>3.2.0</springdoc.version>
+        <!-- 覆盖率插件版本（Boot 4 的 parent 不再统一管理） -->
+        <jacoco.version>0.8.16</jacoco.version>
     </properties>
 
     <dependencies>
@@ -39,6 +41,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!-- AOP：后台高风险操作统一通过切面记录审计日志（Boot 4 起不再提供 aop starter，
+             引入 aspectjweaver 后 AopAutoConfiguration 会自动开启 @Aspect 代理） -->
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
         </dependency>
         <!-- BCrypt：只用加密模块，不引入整个 Spring Security -->
         <dependency>
@@ -157,6 +165,12 @@
             <artifactId>commons-lang3</artifactId>
         </dependency>
 
+        <!-- 可观测性：health / metrics 走独立管理端口（默认 9090，只绑定回环地址，见 application.yml） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -191,6 +205,26 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- 覆盖率报告：target/site/jacoco/index.html，CI 与本地都能直接看 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

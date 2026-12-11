@@ -35,6 +35,27 @@ public interface CommentMapper extends BaseMapper<Comment> {
     }
 
     /**
+     * 一次查询解析根评论：沿 parentCommentId 向上回溯（最多 10 层），取能到达的最上层评论。
+     *
+     * <p>递归深度上限兼容历史上「回复二级评论」把 parentCommentId 写成二级评论 ID 的脏数据，
+     * 避免逐层 SELECT 带来的最多 10 次数据库往返。链路断裂时返回能到达的最上层节点，
+     * 由调用方按 type 判定是否为合法根评论。
+     */
+    @Select("with recursive comment_chain as (" +
+            "select commentId, parentCommentId, parentId, questionId, type, commentator, content, likeCount, " +
+            "commentCount, createTime, modifiedTime, status, reviewStatus, 0 as depth from comments " +
+            "where commentId = #{commentId} and status = 1 " +
+            "union all " +
+            "select c.commentId, c.parentCommentId, c.parentId, c.questionId, c.type, c.commentator, c.content, " +
+            "c.likeCount, c.commentCount, c.createTime, c.modifiedTime, c.status, c.reviewStatus, chain.depth + 1 " +
+            "from comments c join comment_chain chain on c.commentId = chain.parentCommentId " +
+            "where chain.depth < 10 and c.status = 1) " +
+            "select commentId, parentCommentId, parentId, questionId, type, commentator, content, likeCount, " +
+            "commentCount, createTime, modifiedTime, status, reviewStatus " +
+            "from comment_chain order by depth desc limit 1")
+    Comment selectRootComment(@Param("commentId") long commentId);
+
+    /**
      * 条件修改删除状态：仅当当前状态符合预期时才更新，保证并发操作只有一个请求生效
      */
     @Update("update comments set status=#{status} where commentId=#{commentId} and status=#{expectedStatus}")
@@ -85,4 +106,20 @@ public interface CommentMapper extends BaseMapper<Comment> {
                        @Param("userId") long userId,
                        @Param("content") String content,
                        @Param("modifiedTime") long modifiedTime);
+
+    /**
+     * 作者限时编辑已公开评论：同时打上「已编辑」标记。
+     *
+     * <p>审核开启时附带 reviewStatus=0 参数把评论重新置为待审核，
+     * 审核关闭时传 1 保持公开，避免编辑成为绕过审核的后门。
+     */
+    @Update("update comments set content=#{content}, modifiedTime=#{modifiedTime}, edited=1, " +
+            "reviewStatus=#{reviewStatus}, reviewReason=null, reviewSuggestion=null, " +
+            "reviewerId=null, reviewTime=null " +
+            "where commentId=#{commentId} and commentator=#{userId} and status=1")
+    int updateOwnContent(@Param("commentId") long commentId,
+                         @Param("userId") long userId,
+                         @Param("content") String content,
+                         @Param("modifiedTime") long modifiedTime,
+                         @Param("reviewStatus") int reviewStatus);
 }

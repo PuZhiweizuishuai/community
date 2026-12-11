@@ -1,7 +1,10 @@
 package com.buguagaoshu.community.service.impl;
 
+import com.buguagaoshu.community.cache.ClassificationCache;
 import com.buguagaoshu.community.cache.TagClassCache;
 import com.buguagaoshu.community.dto.PaginationDto;
+import com.buguagaoshu.community.exception.CustomizeErrorCode;
+import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.mapper.TagClassMapper;
 import com.buguagaoshu.community.enums.TopicVisibilityEnum;
 import com.buguagaoshu.community.model.TagClass;
@@ -9,9 +12,11 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.TagClassService;
 import com.buguagaoshu.community.service.TopicAccessService;
 import com.buguagaoshu.community.util.NumberUtils;
+import com.mybatisflex.core.query.QueryWrapper;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -19,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+
+import static com.buguagaoshu.community.model.table.TagClassTableDef.TAG_CLASS;
 
 
 /**
@@ -36,12 +43,18 @@ public class TagClassServiceImpl implements TagClassService {
 
     private final TopicAccessService topicAccessService;
 
+    private final ClassificationCache classificationCache;
+
+    private static final String DEFAULT_IMAGE = "/image/topicicon/default.svg";
+
     @Autowired
     public TagClassServiceImpl(TagClassMapper tagClassMapper, TagClassCache tagClassCache,
-                              TopicAccessService topicAccessService) {
+                              TopicAccessService topicAccessService,
+                              ClassificationCache classificationCache) {
         this.tagClassMapper = tagClassMapper;
         this.tagClassCache = tagClassCache;
         this.topicAccessService = topicAccessService;
+        this.classificationCache = classificationCache;
     }
 
     @Override
@@ -185,6 +198,68 @@ public class TagClassServiceImpl implements TagClassService {
             return null;
         }
         return topic;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public TagClass saveByAdmin(TagClass body, long adminId) {
+        if (body == null || StringUtils.isBlank(body.getTitle())) {
+            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR);
+        }
+        String title = body.getTitle().trim();
+        int type = body.getType();
+        // 分类改为后台动态维护，编号必须存在于当前启用的话题分类中
+        if (type < 1 || (!classificationCache.getTopicTypes().isEmpty()
+                && !classificationCache.isValidTopicCode(type))) {
+            throw new CustomizeException(400, "所选话题分类不存在或已停用，请先在「分类管理」中配置");
+        }
+        int visibility = body.getVisibility();
+        if (!TopicVisibilityEnum.isValid(visibility)) {
+            throw new CustomizeException(400, "话题可见性不正确");
+        }
+        long now = System.currentTimeMillis();
+        body.setTitle(title);
+        body.setType(type);
+        body.setStatus(body.getStatus() == 0 ? 0 : 1);
+        body.setVisibility(visibility);
+        body.setModifiedTime(now);
+        if (StringUtils.isBlank(body.getImage())) {
+            body.setImage(DEFAULT_IMAGE);
+        }
+
+        boolean isNew = body.getId() <= 0;
+        TagClass sameTitle = tagClassMapper.selectOneByQuery(
+                QueryWrapper.create().where(TAG_CLASS.TITLE.eq(title)));
+        if (sameTitle != null && (isNew || sameTitle.getId() != body.getId())) {
+            throw new CustomizeException(CustomizeErrorCode.CONFLICT.getCode(), "话题名称「" + title + "」已存在");
+        }
+
+        if (isNew) {
+            body.setCreateTime(now);
+            body.setTalkCount(0);
+            body.setFollowCount(0);
+            // 管理员后台直接创建的话题无需再审核
+            body.setCreatedBy(adminId);
+            body.setReviewStatus(1);
+            body.setReviewerId(adminId);
+            body.setReviewTime(now);
+            tagClassMapper.insertSelective(body);
+        } else {
+            TagClass old = tagClassMapper.selectOneById(body.getId());
+            if (old == null) {
+                throw new CustomizeException(CustomizeErrorCode.NOT_FOUND);
+            }
+            body.setTalkCount(old.getTalkCount());
+            body.setFollowCount(old.getFollowCount());
+            body.setCreateTime(old.getCreateTime());
+            body.setCreatedBy(old.getCreatedBy());
+            body.setReviewStatus(old.getReviewStatus());
+            body.setReviewReason(old.getReviewReason());
+            body.setReviewerId(old.getReviewerId());
+            body.setReviewTime(old.getReviewTime());
+            tagClassMapper.updateTagClass(body);
+        }
+        return body;
     }
 
     /** 事务提交后再重建缓存；无事务上下文时立即重建 */

@@ -37,9 +37,7 @@ public class FollowTopicServiceImpl implements FollowTopicService {
     public int insertFollowTop(FollowTopicDTO followTopicDTO, long userId, TagClass tagClass) {
         FollowTopic followTopic = new FollowTopic();
         followTopic.setTopicId(tagClass.getId());
-        // 标题/图标以话题表为准，关注关系不再依赖前端传入的冗余标题
-        followTopic.setTopicTitle(tagClass.getTitle());
-        followTopic.setTopicImage(tagClass.getImage());
+        // 标题/图标不再冗余落库：展示时按 topicId join topics 实时读取
         followTopic.setUserId(userId);
         followTopic.setCreateTime(System.currentTimeMillis());
         FollowTopic temp = findFollowTopic(followTopic.getTopicId(), userId);
@@ -81,8 +79,7 @@ public class FollowTopicServiceImpl implements FollowTopicService {
 
     @Override
     public List<FollowTopic> selectUserFollowTopic(long userId) {
-        return followTopicMapper.selectListByQuery(QueryWrapper.create()
-                .where(FOLLOW_TOPIC.USER_ID.eq(userId))
-                .orderBy(FOLLOW_TOPIC.FOLLOW_TOPIC_ID.desc()));
+        // 标题/图标来自 topics 的实时 join，话题改名后关注列表立即同步
+        return followTopicMapper.selectUserFollowTopic(userId);
     }
 }

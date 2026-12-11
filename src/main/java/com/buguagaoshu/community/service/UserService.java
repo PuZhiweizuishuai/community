@@ -86,6 +86,18 @@ public interface UserService {
     int updateUserPasswordById(long id, String newPassword);
 
     /**
+     * 修改密码并吊销该用户全部「记住我」token（同一事务内完成）。
+     *
+     * <p>两步写入放在同一事务，避免中途故障留下「密码已改、旧 token 仍可登录」的窗口；
+     * 密码更新未命中时不再执行吊销。
+     *
+     * @param id          用户 ID
+     * @param newPassword 新密码（明文，内部完成加密）
+     * @return 1 成功
+     */
+    int updatePasswordAndRevokeTokens(long id, String newPassword);
+
+    /**
      * 通过 id 更改登陆时间
      *
      * @param id       用户 ID

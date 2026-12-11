@@ -58,6 +58,27 @@ public interface QuestionMapper extends BaseMapper<Question> {
     };
 
     /**
+     * 详情查询列：显式排除遗留的 description LONGTEXT。
+     * 正文已迁移到 question_contents 表，该列既不再写入（见 {@link #createQuestion} / {@link #updateQuestion}）
+     * 也不再读取，保留列只为兼容历史数据，详情查询不应再把它拉进内存。
+     */
+    QueryColumn[] DETAIL_QUERY_COLUMNS = {
+            QUESTION.QUESTION_ID, QUESTION.USER_ID, QUESTION.TITLE, QUESTION.CLASSIFICATION,
+            QUESTION.TOPIC_ID, QUESTION.FILE_URL,
+            QUESTION.VIEW_COUNT, QUESTION.COMMENT_COUNT, QUESTION.LIKE_COUNT, QUESTION.FOLLOW_COUNT, QUESTION.TAG,
+            QUESTION.IS_TOP, QUESTION.IS_ESSENCE, QUESTION.VISIBILITY,
+            QUESTION.CREATE_TIME, QUESTION.ALTER_TIME, QUESTION.STATUS, QUESTION.REVIEW_STATUS,
+            QUESTION.REVIEW_REASON, QUESTION.REVIEW_SUGGESTION, QUESTION.REVIEWER_ID, QUESTION.REVIEW_TIME
+    };
+
+    /** 详情：不带 description 死列，其他字段与全列查询一致（含审核信息，作者需要看到驳回原因） */
+    default Question selectDetailById(long questionId) {
+        return selectOneByQuery(QueryWrapper.create()
+                .where(QUESTION.QUESTION_ID.eq(questionId))
+                .select(DETAIL_QUERY_COLUMNS));
+    }
+
+    /**
      * 插入问题。viewCount/status 等列依赖数据库默认值，不能按实体全字段插入，保留显式列 SQL。
      * 正文存放在 question_content 表，description 列不再写入。
      */
@@ -82,8 +103,10 @@ public interface QuestionMapper extends BaseMapper<Question> {
     }
 
     default Question selectQuestionById(long questionId, int status) {
+        // 同样排除 description 死列：发布校验、评论、解锁正文都不需要它
         return selectOneByQuery(QueryWrapper.create()
-                .where(QUESTION.QUESTION_ID.eq(questionId)).and(QUESTION.STATUS.eq(status)));
+                .where(QUESTION.QUESTION_ID.eq(questionId)).and(QUESTION.STATUS.eq(status))
+                .select(DETAIL_QUERY_COLUMNS));
     }
 
     /**
@@ -209,13 +232,35 @@ public interface QuestionMapper extends BaseMapper<Question> {
     // 关键字搜索：FULLTEXT(ngram) 布尔模式，走 ft_questions_title_tag 索引
     // ------------------------------------------------------------------
 
-    @Select("select " + LIST_COLUMNS + " from questions where MATCH(title, tag) AGAINST(#{search} IN BOOLEAN MODE) and status=#{status} and reviewStatus=1 " +
-            "and " + PUBLIC_TOPIC_CONDITION + " order by questionId desc limit #{page}, #{size}")
-    List<Question> fulltextSearchQuestion(@Param("search") String search, @Param("page") long page, @Param("size") long size, @Param("status") int status);
+    /**
+     * 搜索可见话题范围：公开话题对所有人生效；登录用户额外包含自己创建、
+     * 担任吧务或已加入（status=1）的私有话题。管理员不受限制（viewerRestricted=false 时整段省略）。
+     *
+     * <p>条件自带 {@code and} 前缀，便于在受限时拼进 WHERE、不受限时整段消失。
+     */
+    String SEARCH_TOPIC_CONDITION =
+            "<if test='viewerRestricted'>and exists (select 1 from topics t " +
+            "where t.id=questions.topicId and t.reviewStatus=1 and t.status=1 " +
+            "and (t.visibility=0" +
+            "<if test='viewerId != null'>" +
+            " or t.createdBy=#{viewerId}" +
+            " or exists (select 1 from topic_moderators tm where tm.topicId=t.id and tm.userId=#{viewerId})" +
+            " or exists (select 1 from topic_members tmb where tmb.topicId=t.id and tmb.userId=#{viewerId} and tmb.status=1)" +
+            "</if>))</if>";
 
-    @Select("select COUNT(*) from questions where MATCH(title, tag) AGAINST(#{search} IN BOOLEAN MODE) and status=#{status} and reviewStatus=1 " +
-            "and " + PUBLIC_TOPIC_CONDITION)
-    long fulltextSearchQuestionCount(@Param("search") String search, @Param("status") int status);
+    @Select("<script>select " + LIST_COLUMNS + " from questions where MATCH(title, tag) AGAINST(#{search} IN BOOLEAN MODE) " +
+            "and status=#{status} and reviewStatus=1 " + SEARCH_TOPIC_CONDITION + " " +
+            "order by questionId desc limit #{page}, #{size}</script>")
+    List<Question> fulltextSearchQuestion(@Param("search") String search, @Param("page") long page,
+                                          @Param("size") long size, @Param("status") int status,
+                                          @Param("viewerId") Long viewerId,
+                                          @Param("viewerRestricted") boolean viewerRestricted);
+
+    @Select("<script>select COUNT(*) from questions where MATCH(title, tag) AGAINST(#{search} IN BOOLEAN MODE) " +
+            "and status=#{status} and reviewStatus=1 " + SEARCH_TOPIC_CONDITION + "</script>")
+    long fulltextSearchQuestionCount(@Param("search") String search, @Param("status") int status,
+                                     @Param("viewerId") Long viewerId,
+                                     @Param("viewerRestricted") boolean viewerRestricted);
 
     // ------------------------------------------------------------------
     // 游标分页：WHERE 游标条件 + LIMIT n，避免深 offset 扫描丢弃大量行

@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -38,6 +39,10 @@ public class SiteCacheService {
     public static final String HOME = "home:";
     public static final String TOPICS = "topics:";
     public static final String CLASSIFICATION = "classification:";
+    /** 分页 total：短 TTL 缓存，分页数字的短暂滞后不影响翻页 */
+    public static final String COUNT = "count:";
+    /** 问题详情公共部分：按 ID 精确失效 */
+    public static final String DETAIL = "detail:";
 
     public static final String INVALIDATE_CHANNEL = "sitecache:invalidate";
     private static final String KEY_PREFIX = "sitecache:";
@@ -113,6 +118,18 @@ public class SiteCacheService {
         }
     }
 
+    /**
+     * 计数类缓存：统一按 {@link Number} 读取后转 long。
+     *
+     * <p>JSON 序列化不保留数字的精确包装类型，Redis 里 42 反序列化回来是 Integer，
+     * 直接按 Long 接收会在调用方抛 ClassCastException（进程重启后读旧缓存必现），
+     * 因此计数一律走这里，由 {@link Number#longValue()} 归一。
+     */
+    public long getCount(String key, long ttlMillis, LongSupplier loader) {
+        Number cached = get(key, ttlMillis, loader::getAsLong);
+        return cached == null ? 0L : cached.longValue();
+    }
+
     /** 按前缀失效，例如 invalidate("home:") 只清首页列表 */
     public void invalidate(String prefix) {
         if (prefix == null || prefix.isBlank()) {
@@ -122,6 +139,19 @@ public class SiteCacheService {
         deleteByPrefix(KEY_PREFIX + prefix);
         clearLocal(prefix);
         broadcast(prefix);
+    }
+
+    /**
+     * 精确失效单个键（按 ID 缓存的详情类数据）：只删这一条 Redis 键并广播清本地 L1，
+     * 避免为了一个键去 SCAN 全库。
+     */
+    public void evict(String key) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        l1.remove(key);
+        deleteKeys(Set.of(KEY_PREFIX + key));
+        broadcast(key);
     }
 
     public void invalidateAll() {
@@ -215,6 +245,14 @@ public class SiteCacheService {
             }
         } catch (Exception e) {
             log.warn("业务缓存失效扫描失败 prefix={}: {}", prefix, e.getMessage());
+        }
+    }
+
+    private void deleteKeys(Set<String> keys) {
+        try {
+            redis.delete(keys);
+        } catch (Exception e) {
+            log.warn("业务缓存精确失效失败 keys={}: {}", keys, e.getMessage());
         }
     }
 

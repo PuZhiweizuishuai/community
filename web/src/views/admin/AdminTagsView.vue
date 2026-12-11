@@ -1,7 +1,8 @@
-<script setup>
-import { computed, onMounted, ref } from 'vue'
+﻿<script setup>
+import { ref } from 'vue'
 import { Check, RefreshCw, Search, SquarePen, Tags, Trash2, X, XCircle } from '@lucide/vue'
 import { adminApi } from '@/api'
+import { useAdminList } from '@/composables/useAdminList'
 import { useConfirmStore } from '@/stores/confirm'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
@@ -10,11 +11,27 @@ import Pagination from '@/components/Pagination.vue'
 const toast = useToastStore()
 const confirm = useConfirmStore()
 
-const status = ref(0)
-const keyword = ref('')
-const page = ref(1)
-const loading = ref(false)
-const pagination = ref(null)
+const { data, rows, filters, loading, applyFilters, goPage, reload } = useAdminList(
+  (params, options) =>
+    adminApi.tags(
+      {
+        // 标签审核用数字状态：-1 表示全部，不传给后端
+        status: Number(params.status) < 0 ? undefined : params.status,
+        keyword: params.keyword.trim() || undefined,
+        page: params.page,
+        size: params.size,
+      },
+      options,
+    ),
+  {
+    filters: { status: '0', keyword: '' },
+    size: 20,
+    // 标签审核页的筛选不进 URL，保持原有交互
+    syncToRoute: false,
+  },
+)
+
+const keyword = ref(filters.keyword)
 
 const rejectTarget = ref(null)
 const rejectReason = ref('')
@@ -29,38 +46,18 @@ const tabs = [
   { value: -1, label: '全部' },
 ]
 
-const rows = computed(() => pagination.value?.data || [])
-
-async function load() {
-  loading.value = true
-  try {
-    pagination.value = await adminApi.tags({
-      status: status.value < 0 ? undefined : status.value,
-      keyword: keyword.value.trim() || undefined,
-      page: page.value,
-      size: 20,
-    })
-  } finally {
-    loading.value = false
-  }
-}
-onMounted(load)
-
 function switchStatus(value) {
-  status.value = value
-  page.value = 1
-  load()
+  applyFilters({ status: String(value) })
 }
 
-function goPage(next) {
-  page.value = next
-  load()
+function submitSearch() {
+  applyFilters({ keyword: keyword.value.trim() })
 }
 
 async function approve(item) {
   await adminApi.approveTag(item.id)
   toast.success(`标签「${item.name}」已通过审核`)
-  await load()
+  await reload()
 }
 
 function openReject(item) {
@@ -74,7 +71,7 @@ async function submitReject() {
     await adminApi.rejectTag(rejectTarget.value.id, rejectReason.value.trim())
     toast.success('已拒绝该标签')
     rejectTarget.value = null
-    await load()
+    await reload()
   } finally {
     saving.value = false
   }
@@ -91,7 +88,7 @@ async function submitRename() {
     await adminApi.renameTag(renameTarget.value.id, renameName.value.trim())
     toast.success('标签已重命名')
     renameTarget.value = null
-    await load()
+    await reload()
   } finally {
     saving.value = false
   }
@@ -106,7 +103,7 @@ async function remove(item) {
   }))) return
   await adminApi.deleteTag(item.id)
   toast.success('标签已删除')
-  await load()
+  await reload()
 }
 
 const statusBadge = (value) => {
@@ -123,7 +120,7 @@ const statusBadge = (value) => {
         <h2 class="section-title flex items-center gap-1.5"><Tags class="size-4 ui-text-brand" />标签审核</h2>
         <p class="mt-1 text-xs ui-text-muted">用户发帖时创建的新标签需审核通过后才会在公开页面显示</p>
       </div>
-      <button class="btn btn-ghost btn-sm" type="button" @click="load"><RefreshCw class="size-4" />刷新</button>
+      <button class="btn btn-ghost btn-sm" type="button" @click="reload"><RefreshCw class="size-4" />刷新</button>
     </div>
 
     <div class="surface p-4">
@@ -133,14 +130,14 @@ const statusBadge = (value) => {
             v-for="tab in tabs"
             :key="tab.value"
             class="tab"
-            :class="status === tab.value ? 'tab-active font-medium' : ''"
+            :class="Number(filters.status) === tab.value ? 'tab-active font-medium' : ''"
             type="button"
             @click="switchStatus(tab.value)"
           >
             {{ tab.label }}
           </button>
         </div>
-        <form class="join ml-auto" @submit.prevent="page = 1; load()">
+        <form class="join ml-auto" @submit.prevent="submitSearch">
           <input v-model="keyword" class="input input-bordered input-sm join-item w-52" placeholder="搜索标签名称" />
           <button class="btn btn-primary btn-sm join-item" type="submit"><Search class="size-4" />搜索</button>
         </form>
@@ -190,7 +187,7 @@ const statusBadge = (value) => {
         </table>
       </div>
 
-      <Pagination :pagination="pagination" class="mt-3" @change="goPage" />
+      <Pagination :pagination="data" class="mt-3" @change="goPage" />
     </div>
 
     <!-- 拒绝标签 -->

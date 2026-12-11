@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.service.impl;
 
+import com.buguagaoshu.community.component.ContentGuardService;
 import com.buguagaoshu.community.component.UserBatchLoader;
 import com.buguagaoshu.community.enums.CommentTypeEnum;
 import com.buguagaoshu.community.enums.NotificationTypeEnum;
@@ -12,19 +13,24 @@ import com.buguagaoshu.community.model.Comment;
 import com.buguagaoshu.community.model.Notification;
 import com.buguagaoshu.community.model.Question;
 import com.buguagaoshu.community.service.NotificationService;
+import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.SystemConfigService;
+import com.buguagaoshu.community.service.UserBlockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -47,8 +53,20 @@ class CommentServiceImplTest {
         NotificationService notificationService = mock(NotificationService.class);
         SystemConfigService systemConfigService = mock(SystemConfigService.class);
         when(systemConfigService.isReviewEnabled()).thenReturn(false);
+        // 缓存直接执行回源逻辑，测试里等价于不缓存
+        SiteCacheService siteCache = mock(SiteCacheService.class);
+        when(siteCache.get(anyString(), anyLong(), any()))
+                .thenAnswer(invocation -> invocation.<Supplier<Long>>getArgument(2).get());
+        when(siteCache.getCount(anyString(), anyLong(), any()))
+                .thenAnswer(invocation -> invocation.<java.util.function.LongSupplier>getArgument(2).getAsLong());
+        ContentGuardService contentGuardService = mock(ContentGuardService.class);
+        when(contentGuardService.decideReview(anyLong(), any()))
+                .thenReturn(ContentGuardService.ForceReview.NONE);
+        UserBlockService userBlockService = mock(UserBlockService.class);
+        when(userBlockService.hiddenUserIds(any())).thenReturn(java.util.Set.of());
         service = new CommentServiceImpl(commentMapper, questionMapper, notificationMapper,
-                notificationService, userBatchLoader, systemConfigService);
+                notificationService, userBatchLoader, systemConfigService, siteCache,
+                contentGuardService, userBlockService);
 
         Question question = new Question();
         question.setQuestionId(10L);
@@ -66,7 +84,8 @@ class CommentServiceImplTest {
         Comment root = comment(1L, CommentTypeEnum.QUESTION.getType(), 10L, -1L, 5L);
         Comment child = comment(2L, CommentTypeEnum.COMMENT.getType(), 1L, 1L, 6L);
         when(commentMapper.selectCommentByCommentId(2L, 1)).thenReturn(child);
-        when(commentMapper.selectCommentByCommentId(1L, 1)).thenReturn(root);
+        // 根评论由一次递归查询解析，不再逐层 select
+        when(commentMapper.selectRootComment(2L)).thenReturn(root);
 
         service.insertComment(newReply(2L, 7L));
 
@@ -92,6 +111,7 @@ class CommentServiceImplTest {
     void replyToRootIncrementsRootCount() {
         Comment root = comment(1L, CommentTypeEnum.QUESTION.getType(), 10L, -1L, 5L);
         when(commentMapper.selectCommentByCommentId(1L, 1)).thenReturn(root);
+        when(commentMapper.selectRootComment(1L)).thenReturn(root);
 
         service.insertComment(newReply(1L, 7L));
 

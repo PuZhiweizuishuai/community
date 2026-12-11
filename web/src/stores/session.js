@@ -15,6 +15,8 @@ export const useSessionStore = defineStore('session', () => {
   const banned = ref(false)
   const ban = ref(null)
   const notificationCount = ref(0)
+  /** 最近一次实时推送的时间戳：消息页监听它做增量刷新 */
+  const notificationPushedAt = ref(0)
   const loaded = ref(false)
 
   const loggedIn = computed(() => !!user.value)
@@ -94,6 +96,7 @@ export const useSessionStore = defineStore('session', () => {
     banned.value = false
     ban.value = null
     notificationCount.value = 0
+    notificationPushedAt.value = 0
   }
 
   return {
@@ -103,6 +106,7 @@ export const useSessionStore = defineStore('session', () => {
     banned,
     ban,
     notificationCount,
+    notificationPushedAt,
     loaded,
     loggedIn,
     isAdmin,

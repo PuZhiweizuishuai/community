@@ -96,13 +96,18 @@ public interface QuestionService {
 
 
     /**
-     * 搜索问题
+     * 搜索问题。
+     *
+     * <p>未登录只搜公开话题；登录用户额外包含自己创建、担任吧务或已加入的私有话题内容，
+     * 管理员可搜到全部已通过审核话题下的内容。
+     *
      * @param search 搜索关键字
-     * @param page 页码
-     * @param size 大小
+     * @param page   页码
+     * @param size   大小
+     * @param viewer 当前访问者，未登录传 null
      * @return 结果
      * */
-    PaginationDto<QuestionDto> searchQuestion(String search, String page, String size);
+    PaginationDto<QuestionDto> searchQuestion(String search, String page, String size, User viewer);
 
 
     /**

@@ -16,6 +16,13 @@ spring:
       maximum-pool-size: 20
       minimum-idle: 5
       connection-timeout: 30000
+      # 连接最长存活 29 分钟：必须小于 MySQL 的 wait_timeout（默认 8 小时），
+      # 否则空闲连接可能先被服务端关闭，出现「连接已被关闭」的偶发错误
+      max-lifetime: 1740000
+      # 空闲连接保活探测，防止被中间网络设备静默断开
+      keepalive-time: 300000
+      # 开发环境排查连接未归还时可临时打开：
+      # leak-detection-threshold: 60000
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -38,8 +45,6 @@ spring:
       max-file-size: 10MB
       # 限制整个请求最大大小
       max-request-size: 20MB
-  messages:
-    basename: i18n.index
   # SMTP 邮件（找回密码/注册验证码）；不配置 host 时邮件能力自动关闭
   mail:
     host: ${MAIL_HOST:}
@@ -65,6 +70,30 @@ server:
         secure: ${COOKIE_SECURE:false}
         http-only: true
         same-site: Lax
+
+# 可观测性：健康检查与运行指标
+# 单独占用 9090 并只绑定回环地址，指标端点不会随 8080 暴露到公网；
+# 容器健康检查、Prometheus 抓取请在宿主机 / 容器内访问 127.0.0.1:9090。
+# 需要跨主机抓取时显式覆盖 MANAGEMENT_ADDRESS。
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9090}
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  health:
+    # 邮件属于可选能力：SMTP 未配置时 MailHealthIndicator 会尝试无密码连接，
+    # 抛 AuthenticationFailedException 并把整个 /actuator/health 判为 DOWN。
+    # 因此默认关闭该检查；真正配置好 SMTP 后可设 MAIL_HEALTH_ENABLED=true 再打开。
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
 
 # 接口文档：生产环境用 SPRINGDOC_ENABLED=false（或 SPRING_PROFILES_ACTIVE=prod）关闭
 springdoc:

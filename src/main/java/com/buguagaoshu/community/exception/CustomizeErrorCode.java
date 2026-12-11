@@ -56,6 +56,10 @@ public enum CustomizeErrorCode implements ICustomizeErrorCode {
     REVIEW_RESUBMIT_FORBIDDEN(2031, 403, "该内容当前不可修改，请刷新后重试"),
     USER_BANNED(2032, 403, "账号已被封禁"),
     LOGIN_REQUIRED(2034, 403, "该内容需登录后查看"),
+    /** 发布频率限制：新用户与正常用户使用不同阈值 */
+    POST_TOO_FREQUENT(2035, 429, "发布太频繁了，请稍后再试"),
+    COMMENT_EDIT_EXPIRED(2036, 403, "评论已超过可编辑时间（5 分钟），如需修改请删除后重新发布"),
+    BLOCK_SELF(2037, 400, "不能拉黑自己"),
     FORBIDDEN(403, 403, "没有权限执行该操作"),
     CONFLICT(409, 409, "操作冲突，请刷新后重试");
 

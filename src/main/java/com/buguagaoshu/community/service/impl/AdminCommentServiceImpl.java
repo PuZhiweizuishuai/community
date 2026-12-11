@@ -102,7 +102,11 @@ public class AdminCommentServiceImpl implements AdminCommentService {
         if (comment == null) {
             throw new CustomizeException(CustomizeErrorCode.NOT_FOUND.getCode(), "评论不存在或已被彻底删除");
         }
-        Question question = questionMapper.selectOneById(comment.getQuestionId());
+        return detail(comment, questionMapper.selectOneById(comment.getQuestionId()));
+    }
+
+    @Override
+    public AdminCommentDetailDto detail(Comment comment, Question question) {
         Comment parent = null;
         Comment root = null;
         if (comment.getType() == CommentTypeEnum.COMMENT.getType()) {

@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.ResultDTO;
@@ -52,6 +53,7 @@ public class AdminUserBanApiController {
 
     @PostMapping("/{id}/ban")
     @RequirePermission(PermissionCodes.ADMIN_USER_BAN)
+    @AdminOperation(value = "ban_user", target = "user", targetIdIndex = 0)
     public ResultDTO<Object> ban(@PathVariable("id") long id, @Valid @RequestBody BanRequest body,
                                  HttpServletRequest request) {
         User operator = AuthUtil.requireUser(request);
@@ -61,6 +63,7 @@ public class AdminUserBanApiController {
 
     @PostMapping("/{id}/unban")
     @RequirePermission(PermissionCodes.ADMIN_USER_BAN)
+    @AdminOperation(value = "unban_user", target = "user", targetIdIndex = 0)
     public ResultDTO<Object> unban(@PathVariable("id") long id, HttpServletRequest request) {
         userBanService.unban(id, AuthUtil.requireUser(request));
         return ResultDTO.okOf();

@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.cache.IndexTopQuestion;
 import com.buguagaoshu.community.constant.PermissionCodes;
@@ -7,7 +8,6 @@ import com.buguagaoshu.community.dto.ResultDTO;
 import com.buguagaoshu.community.exception.CustomizeErrorCode;
 import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.model.User;
-import com.buguagaoshu.community.service.OnlineUserService;
 import com.buguagaoshu.community.service.QuestionService;
 import com.buguagaoshu.community.service.UserPermissionService;
 import com.buguagaoshu.community.service.UserService;
@@ -43,18 +43,15 @@ public class AdminQuestionApiController {
 
     private final UserPermissionService userPermissionService;
 
-    private final OnlineUserService onlineUserService;
-
     private final IndexTopQuestion indexTopQuestion;
 
     @Autowired
     public AdminQuestionApiController(QuestionService questionService, UserService userService,
                                       UserPermissionService userPermissionService,
-                                      OnlineUserService onlineUserService, IndexTopQuestion indexTopQuestion) {
+                                      IndexTopQuestion indexTopQuestion) {
         this.questionService = questionService;
         this.userService = userService;
         this.userPermissionService = userPermissionService;
-        this.onlineUserService = onlineUserService;
         this.indexTopQuestion = indexTopQuestion;
     }
 
@@ -65,6 +62,7 @@ public class AdminQuestionApiController {
      */
     @PostMapping("/api/admin/delete/question")
     @RequirePermission(PermissionCodes.ADMIN_QUESTION)
+    @AdminOperation(value = "delete_question", target = "question", targetIdIndex = 0)
     public ResultDTO<Object> deleteQuestion(@RequestParam("questionId") Long questionId,
                                             HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);
@@ -79,6 +77,7 @@ public class AdminQuestionApiController {
 
     @PostMapping("/api/admin/recovery/question")
     @RequirePermission(PermissionCodes.ADMIN_QUESTION)
+    @AdminOperation(value = "recover_question", target = "question", targetIdIndex = 0)
     public ResultDTO<Object> recoveryQuestion(@RequestParam("questionId") Long questionId,
                                               HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);
@@ -119,10 +118,9 @@ public class AdminQuestionApiController {
         if (user == null) {
             return ResultDTO.errorOf(CustomizeErrorCode.NOT_FOUND);
         }
-        // 随机临时密码，不再统一重置为弱口令；同时吊销该用户的「记住我」token
+        // 随机临时密码，不再统一重置为弱口令；改密与吊销 token 同事务
         String tempPassword = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        userService.updateUserPasswordById(user.getId(), tempPassword);
-        onlineUserService.deleteOnlineUserById(user.getId());
+        userService.updatePasswordAndRevokeTokens(user.getId(), tempPassword);
         log.info("管理员 {} 成功重置用户 {} 密码", admin.getId(), user.getId());
         return ResultDTO.okOf(Map.of("tempPassword", tempPassword));
     }

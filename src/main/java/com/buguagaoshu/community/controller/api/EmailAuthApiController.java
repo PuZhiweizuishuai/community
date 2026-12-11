@@ -9,7 +9,6 @@ import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.EmailTokenService;
 import com.buguagaoshu.community.service.MailService;
-import com.buguagaoshu.community.service.OnlineUserService;
 import com.buguagaoshu.community.service.SystemConfigService;
 import com.buguagaoshu.community.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,7 +32,6 @@ import java.util.Map;
 public class EmailAuthApiController {
 
     private final UserService userService;
-    private final OnlineUserService onlineUserService;
     private final MailService mailService;
     private final EmailTokenService emailTokenService;
     private final RateLimitService rateLimitService;
@@ -42,11 +40,10 @@ public class EmailAuthApiController {
     @Value("${app.frontend-base-url:http://localhost:5173}")
     private String frontendBaseUrl;
 
-    public EmailAuthApiController(UserService userService, OnlineUserService onlineUserService,
+    public EmailAuthApiController(UserService userService,
                                   MailService mailService, EmailTokenService emailTokenService,
                                   RateLimitService rateLimitService, SystemConfigService systemConfigService) {
         this.userService = userService;
-        this.onlineUserService = onlineUserService;
         this.mailService = mailService;
         this.emailTokenService = emailTokenService;
         this.rateLimitService = rateLimitService;
@@ -104,8 +101,8 @@ public class EmailAuthApiController {
         if (user == null) {
             return ResultDTO.errorOf(CustomizeErrorCode.NOT_FOUND);
         }
-        userService.updateUserPasswordById(userId, body.getNewPassword());
-        onlineUserService.deleteOnlineUserById(userId);
+        // 改密与吊销 token 同事务，避免「密码已重置、旧 token 仍有效」
+        userService.updatePasswordAndRevokeTokens(userId, body.getNewPassword());
         return ResultDTO.okOf();
     }
 

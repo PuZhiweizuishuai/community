@@ -46,8 +46,20 @@ public interface TagClassMapper extends BaseMapper<TagClass> {
         return update(update);
     }
 
-    /** 后台话题列表：过滤与排序下推到数据库，避免全表加载后内存筛选 */
-    default List<TagClass> selectAdminList(Integer type, Integer reviewStatus, Integer visibility, String keyword) {
+    /** 后台话题列表：过滤与排序下推到数据库，避免全表加载后内存筛选；limit 兜底防止无限返回 */
+    default List<TagClass> selectAdminList(Integer type, Integer reviewStatus, Integer visibility,
+                                           String keyword, int limit) {
+        return selectListByQuery(adminListCondition(type, reviewStatus, visibility, keyword)
+                .orderBy(TAG_CLASS.TYPE.asc()).orderBy(TAG_CLASS.ID.asc())
+                .limit(limit));
+    }
+
+    /** 后台话题列表总数：与列表共用同一份过滤条件 */
+    default long countAdminList(Integer type, Integer reviewStatus, Integer visibility, String keyword) {
+        return selectCountByQuery(adminListCondition(type, reviewStatus, visibility, keyword));
+    }
+
+    default QueryWrapper adminListCondition(Integer type, Integer reviewStatus, Integer visibility, String keyword) {
         QueryWrapper query = QueryWrapper.create();
         if (type != null) {
             query.and(TAG_CLASS.TYPE.eq(type));
@@ -61,8 +73,7 @@ public interface TagClassMapper extends BaseMapper<TagClass> {
         if (keyword != null) {
             query.and(TAG_CLASS.TITLE.like(keyword).or(TAG_CLASS.SIMPLE_DESC.like(keyword)));
         }
-        query.orderBy(TAG_CLASS.TYPE.asc()).orderBy(TAG_CLASS.ID.asc());
-        return selectListByQuery(query);
+        return query;
     }
 
     /** 我创建的话题 */

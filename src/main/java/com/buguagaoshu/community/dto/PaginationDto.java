@@ -9,6 +9,10 @@ import java.util.List;
  * @author Pu Zhiwei {@literal puzhiweipuzhiwei@foxmail.com}
  * create          2019-08-16 14:22
  * 返回页码信息
+ *
+ * <p>{@link #pages} / showPrevious / showFirstPage / showNext / showEndPage 是早期服务端
+ * 渲染分页条时留下的字段。当前前端只依赖 currentPage / totalPage / allCount，
+ * 这几个字段为兼容已发布的前端版本继续返回，不再新增使用方。
  */
 @Data
 public class PaginationDto<T> {
@@ -29,8 +33,7 @@ public class PaginationDto<T> {
     public void setPagination(long totalPage, long page, long size) {
         nowPage = page;
         this.totalPage = totalPage;
-        // 判断页码显示
-        // TODO 后期挪到前端判定，减少服务器压力
+        // 当前页前后各 3 页的页码窗口
         pages.add(page);
         for (int i = 1; i <= 3; i++) {
             if (page - i > 0) {
@@ -40,7 +43,6 @@ public class PaginationDto<T> {
                 pages.add(page + i);
             }
         }
-
 
         // 是否展示上一页
         if (page == 1) {
@@ -54,14 +56,13 @@ public class PaginationDto<T> {
         } else {
             showNext = true;
         }
-        // TODO 此处可优化判断逻辑，最后由前端完成
-        // 是否展示第一页
+        // 页码窗口未包含首页时需要单独展示首页入口
         if (pages.contains(1)) {
             showFirstPage = false;
         } else {
             showFirstPage = true;
         }
-        // 是否展示最后一页
+        // 页码窗口未包含末页时需要单独展示末页入口
         if (pages.contains(totalPage)) {
             showEndPage = false;
         } else {

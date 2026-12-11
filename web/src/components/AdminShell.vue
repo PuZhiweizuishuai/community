@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
+  ClipboardList,
   FolderOpen,
   Flag,
   HardDrive,
@@ -17,6 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Tags,
   Users,
@@ -68,6 +70,8 @@ const menus = [
   { label: '用户管理', to: '/admin/users', icon: Users, permission: 'admin:user' },
   { label: '角色权限', to: '/admin/roles', icon: KeyRound, permission: 'admin:role' },
   { label: '控制面板', to: '/admin/controller', icon: Settings, permission: 'admin:system' },
+  { label: '内容安全', to: '/admin/sensitive', icon: ShieldAlert, permission: 'admin:system' },
+  { label: '操作审计', to: '/admin/operations', icon: ClipboardList, permission: 'admin:access' },
   { label: '存储配置', to: '/admin/storage', icon: HardDrive, permission: 'admin:storage' },
   { label: '文件管理', to: '/admin/files', icon: FolderOpen, permission: 'admin:file' },
   { label: '话题管理', to: '/admin/topics', icon: Tags, permission: 'admin:topic' },

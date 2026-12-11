@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+
+# 后台与个人隐私页面不需要被收录
+Disallow: /admin
+Disallow: /messages
+Disallow: /settings
+Disallow: /my/
+Disallow: /publish
+Disallow: /sign-in
+Disallow: /sign-up
+Disallow: /reset-password
+Disallow: /search
+
+Sitemap: /sitemap.xml

@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.PaginationDto;
@@ -78,6 +79,7 @@ public class AdminReviewApiController {
     }
 
     @PostMapping("/approve")
+    @AdminOperation(value = "approve_review", target = "review")
     public ResultDTO<Object> approve(@Valid @RequestBody ActionRequest body, HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);
         reviewService.approve(body.type(), body.id(), admin);
@@ -85,6 +87,7 @@ public class AdminReviewApiController {
     }
 
     @PostMapping("/reject")
+    @AdminOperation(value = "reject_review", target = "review")
     public ResultDTO<Object> reject(@Valid @RequestBody RejectRequest body, HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);
         reviewService.reject(body.type(), body.id(), body.reason(), body.suggestion(), admin);

@@ -70,6 +70,11 @@ public class Comment {
     private long modifiedTime;
 
     /**
+     * 是否被作者编辑过：1 是（前端展示「已编辑」标记）
+     * */
+    private int edited;
+
+    /**
      * 状态，删除 或 没删除
      * */
     private int status;

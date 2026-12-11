@@ -58,6 +58,16 @@ public class MessageApiController {
         return ResultDTO.okOf(data);
     }
 
+    /**
+     * 未读数轮询接口：前端每分钟拉一次，只做一次 GROUP BY 聚合，
+     * 不加载消息内容，是顶栏小红点的唯一数据来源。
+     */
+    @GetMapping("/unread")
+    public ResultDTO<Map<String, Long>> unread(HttpServletRequest request) {
+        User user = AuthUtil.requireUser(request);
+        return ResultDTO.okOf(unreadCounts(user.getId()));
+    }
+
     /** 一次 GROUP BY 聚合替代回复/点赞/系统/总数四次 COUNT */
     private Map<String, Long> unreadCounts(long userId) {
         long comment = 0;

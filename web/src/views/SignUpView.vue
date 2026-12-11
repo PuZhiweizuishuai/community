@@ -74,8 +74,13 @@ const userIdValid = computed(() => /^[A-Za-z0-9_-]{3,20}$/.test(form.userId.trim
 async function checkEmail() {
   emailTip.value = ''
   if (!form.email || !emailValid.value) return
-  const result = await authApi.checkEmail(form.email.trim())
-  emailTip.value = result?.available === false ? result.message : ''
+  try {
+    const result = await authApi.checkEmail(form.email.trim())
+    emailTip.value = result?.available === false ? result.message : ''
+  } catch {
+    // 接口被限流（或网络异常）时不做即时提示，注册提交仍会做一次服务端校验
+    emailTip.value = ''
+  }
 }
 async function checkUserId() {
   userIdTip.value = ''

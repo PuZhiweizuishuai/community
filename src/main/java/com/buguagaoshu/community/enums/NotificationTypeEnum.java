@@ -111,7 +111,10 @@ public enum NotificationTypeEnum {
     TOPIC_APPLY_REJECT(26, "你的加入申请未通过", Actor.SYSTEM),
 
     /** 邀请：发起人吧主/小吧 */
-    TOPIC_INVITE(27, "邀请你加入话题", Actor.USER);
+    TOPIC_INVITE(27, "邀请你加入话题", Actor.USER),
+
+    /** @提及：在帖子正文或评论中提到了你 */
+    MENTION(28, "在内容中提到了你", Actor.USER);
 
 
     /**

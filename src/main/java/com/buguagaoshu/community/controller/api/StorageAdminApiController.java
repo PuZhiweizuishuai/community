@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.ResultDTO;
@@ -67,6 +68,7 @@ public class StorageAdminApiController {
     }
 
     @PostMapping("/save")
+    @AdminOperation(value = "save_storage_config", target = "storage")
     public ResultDTO<Long> save(@RequestBody SaveRequest body, HttpServletRequest request) {
         AuthUtil.requireAdmin(request);
         StorageConfig saved = storageConfigRepository.save(toConfig(body));
@@ -74,6 +76,7 @@ public class StorageAdminApiController {
     }
 
     @PostMapping("/delete")
+    @AdminOperation(value = "delete_storage_config", target = "storage")
     public ResultDTO<Object> delete(@RequestBody IdRequest body, HttpServletRequest request) {
         AuthUtil.requireAdmin(request);
         storageConfigRepository.delete(body.id());

@@ -10,7 +10,6 @@ import com.buguagaoshu.community.mapper.UserMapper;
 import com.buguagaoshu.community.model.FileRecord;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.repository.FileRepository;
-import com.buguagaoshu.community.service.OnlineUserService;
 import com.buguagaoshu.community.service.UserService;
 import com.buguagaoshu.community.util.AuthUtil;
 import com.buguagaoshu.community.util.Base64MultipartFile;
@@ -43,14 +42,11 @@ public class UserUpdateApiController {
 
     private final FileRepository fileRepository;
 
-    private final OnlineUserService onlineUserService;
-
     @Autowired
-    public UserUpdateApiController(UserService userService, FileRepository fileRepository, UserMapper userMapper, OnlineUserService onlineUserService) {
+    public UserUpdateApiController(UserService userService, FileRepository fileRepository, UserMapper userMapper) {
         this.userService = userService;
         this.fileRepository = fileRepository;
         this.userMapper = userMapper;
-        this.onlineUserService = onlineUserService;
     }
 
     /**
@@ -173,11 +169,10 @@ public class UserUpdateApiController {
         if (StringUtil.judgePassword(body.getNewPassword(), user.getPassword())) {
             return ResultDTO.errorOf(CustomizeErrorCode.PARAM_ERROR.getCode(), "新密码与旧密码相同！无需修改");
         }
-        if (userService.updateUserPasswordById(user.getId(), body.getNewPassword()) != 1) {
+        // 改密与吊销 token 同事务：不会出现密码已改、旧 token 仍可用的窗口
+        if (userService.updatePasswordAndRevokeTokens(user.getId(), body.getNewPassword()) != 1) {
             return ResultDTO.errorOf(CustomizeErrorCode.SYS_ERROR.getCode(), "修改失败，请稍后重试！");
         }
-        // 吊销旧 token（在线记录）与所有会话属性，强制重新登录
-        onlineUserService.deleteOnlineUserById(user.getId());
         request.getSession().invalidate();
         return ResultDTO.okOf();
     }

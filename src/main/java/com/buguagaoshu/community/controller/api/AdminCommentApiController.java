@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.AdminCommentDetailDto;
@@ -52,6 +53,7 @@ public class AdminCommentApiController {
     }
 
     @PostMapping("/{id}/delete")
+    @AdminOperation(value = "delete_comment", target = "comment", targetIdIndex = 0)
     public ResultDTO<Object> delete(
             @PathVariable("id") @Positive(message = "评论 ID 不合法") long id,
             HttpServletRequest request) {
@@ -61,6 +63,7 @@ public class AdminCommentApiController {
     }
 
     @PostMapping("/{id}/recover")
+    @AdminOperation(value = "recover_comment", target = "comment", targetIdIndex = 0)
     public ResultDTO<Object> recover(
             @PathVariable("id") @Positive(message = "评论 ID 不合法") long id,
             HttpServletRequest request) {

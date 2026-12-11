@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.component.RateLimitService;
 import com.buguagaoshu.community.constant.PermissionCodes;
@@ -85,6 +86,7 @@ public class SystemConfigAdminApiController {
     }
 
     @PostMapping("/save")
+    @AdminOperation(value = "save_system_config", target = "config")
     public ResultDTO<Object> save(@Valid @RequestBody SaveRequest body, HttpServletRequest request) {
         AuthUtil.requireAdmin(request);
         SystemConfigService.MailSettings current = configService.mailSettings();

@@ -1,14 +1,10 @@
 package com.buguagaoshu.community.controller.api;
 
 import com.buguagaoshu.community.annotation.RequirePermission;
-import com.buguagaoshu.community.cache.ClassificationCache;
 import com.buguagaoshu.community.component.UserBatchLoader;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.ResultDTO;
 import com.buguagaoshu.community.dto.TopicModeratorDto;
-import com.buguagaoshu.community.enums.TopicVisibilityEnum;
-import com.buguagaoshu.community.exception.CustomizeErrorCode;
-import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.mapper.QuestionMapper;
 import com.buguagaoshu.community.mapper.TagClassMapper;
 import com.buguagaoshu.community.model.TagClass;
@@ -16,6 +12,7 @@ import com.buguagaoshu.community.model.TopicModerator;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.schedule.TagClassTasks;
 import com.buguagaoshu.community.service.SiteCacheService;
+import com.buguagaoshu.community.service.TagClassService;
 import com.buguagaoshu.community.service.TopicModerationService;
 import com.buguagaoshu.community.util.AuthUtil;
 import com.mybatisflex.core.query.QueryWrapper;
@@ -41,7 +38,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.buguagaoshu.community.model.table.QuestionTableDef.QUESTION;
-import static com.buguagaoshu.community.model.table.TagClassTableDef.TAG_CLASS;
 
 /**
  * 后台「话题分类」维护接口。
@@ -73,21 +69,24 @@ public class TopicAdminApiController {
 
     private final TagClassMapper tagClassMapper;
     private final TagClassTasks tagClassTasks;
-    private final ClassificationCache classificationCache;
+    private final TagClassService tagClassService;
     private final SiteCacheService siteCache;
     private final QuestionMapper questionMapper;
     private final TopicModerationService topicModerationService;
     private final UserBatchLoader userBatchLoader;
 
+    /** 后台列表单次返回上限：页面按分类分组展示，不做分页，但必须防止无限加载 */
+    private static final int ADMIN_LIST_LIMIT = 1000;
+
     public TopicAdminApiController(TagClassMapper tagClassMapper, TagClassTasks tagClassTasks,
-                                   ClassificationCache classificationCache,
+                                   TagClassService tagClassService,
                                    SiteCacheService siteCache,
                                    QuestionMapper questionMapper,
                                    TopicModerationService topicModerationService,
                                    UserBatchLoader userBatchLoader) {
         this.tagClassMapper = tagClassMapper;
         this.tagClassTasks = tagClassTasks;
-        this.classificationCache = classificationCache;
+        this.tagClassService = tagClassService;
         this.siteCache = siteCache;
         this.questionMapper = questionMapper;
         this.topicModerationService = topicModerationService;
@@ -109,11 +108,13 @@ public class TopicAdminApiController {
         Integer reviewCode = parseOptionalInt(reviewStatus);
         Integer visibilityCode = parseOptionalInt(visibility);
         String kw = StringUtils.trimToNull(keyword);
-        List<TagClass> result = tagClassMapper.selectAdminList(typeCode, reviewCode, visibilityCode, kw);
+        // 后台按分类分组展示需要一次拿到全部话题，因此不做分页，但必须有上限兜底
+        List<TagClass> result = tagClassMapper.selectAdminList(typeCode, reviewCode, visibilityCode, kw,
+                ADMIN_LIST_LIMIT);
         fillCreatorNames(result);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("topics", result);
-        data.put("total", result.size());
+        data.put("total", tagClassMapper.countAdminList(typeCode, reviewCode, visibilityCode, kw));
         return ResultDTO.okOf(data);
     }
 
@@ -148,68 +149,16 @@ public class TopicAdminApiController {
 
     /**
      * 新增或编辑话题。id 为空/<=0 时为新增。
+     *
+     * <p>判重与写入由 {@link TagClassService#saveByAdmin} 在同一事务内完成；
+     * 这里只负责权限校验与缓存刷新（刷新在事务提交之后）。
      */
     @PostMapping("/save")
     public ResultDTO<TagClass> save(@RequestBody TagClass body, HttpServletRequest request) {
         User admin = AuthUtil.requireAdmin(request);
-        if (body == null || StringUtils.isBlank(body.getTitle())) {
-            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR);
-        }
-        String title = body.getTitle().trim();
-        int type = body.getType();
-        // 分类改为后台动态维护，编号必须存在于当前启用的话题分类中
-        if (type < 1 || (!classificationCache.getTopicTypes().isEmpty()
-                && !classificationCache.isValidTopicCode(type))) {
-            return ResultDTO.errorOf(400, "所选话题分类不存在或已停用，请先在「分类管理」中配置");
-        }
-        int visibility = body.getVisibility();
-        if (!TopicVisibilityEnum.isValid(visibility)) {
-            return ResultDTO.errorOf(400, "话题可见性不正确");
-        }
-        long now = System.currentTimeMillis();
-        body.setTitle(title);
-        body.setType(type);
-        body.setStatus(body.getStatus() == 0 ? 0 : 1);
-        body.setVisibility(visibility);
-        body.setModifiedTime(now);
-        if (StringUtils.isBlank(body.getImage())) {
-            body.setImage("/image/topicicon/default.svg");
-        }
-
-        TagClass sameTitle = tagClassMapper.selectOneByQuery(
-                QueryWrapper.create().where(TAG_CLASS.TITLE.eq(title)));
-        boolean isNew = body.getId() <= 0;
-        if (sameTitle != null && (isNew || sameTitle.getId() != body.getId())) {
-            return ResultDTO.errorOf(409, "话题名称「" + title + "」已存在");
-        }
-
-        if (isNew) {
-            body.setCreateTime(now);
-            body.setTalkCount(0);
-            body.setFollowCount(0);
-            // 管理员后台直接创建的话题无需再审核
-            body.setCreatedBy(admin.getId());
-            body.setReviewStatus(1);
-            body.setReviewerId(admin.getId());
-            body.setReviewTime(now);
-            tagClassMapper.insertSelective(body);
-        } else {
-            TagClass old = tagClassMapper.selectOneById(body.getId());
-            if (old == null) {
-                throw new CustomizeException(CustomizeErrorCode.NOT_FOUND);
-            }
-            body.setTalkCount(old.getTalkCount());
-            body.setFollowCount(old.getFollowCount());
-            body.setCreateTime(old.getCreateTime());
-            body.setCreatedBy(old.getCreatedBy());
-            body.setReviewStatus(old.getReviewStatus());
-            body.setReviewReason(old.getReviewReason());
-            body.setReviewerId(old.getReviewerId());
-            body.setReviewTime(old.getReviewTime());
-            tagClassMapper.updateTagClass(body);
-        }
+        TagClass saved = tagClassService.saveByAdmin(body, admin.getId());
         invalidateTopicCaches();
-        return ResultDTO.okOf(body);
+        return ResultDTO.okOf(saved);
     }
 
     /**

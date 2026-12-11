@@ -1,5 +1,9 @@
 -- ===========================================================================
--- 不挂高数社区 · 数据迁移脚本 003
+-- 不挂高数社区 · 数据迁移脚本 003（历史一次性脚本）
+--
+-- 【状态】已不参与任何初始化流程：新环境的表结构与种子数据统一由 Flyway
+--        （src/main/resources/db/migration）负责；本脚本仅保留给仍然需要
+--        一次性归并历史帖子的老库手工执行。
 -- 用途：把现有全部问题（questions.topicId）统一归到指定的一个话题下
 -- 适用：MySQL 8.0+ / MariaDB 10.4+（表结构基于 Flyway V20，questions.topicId 为 NOT NULL）
 -- 执行：mysql -h<host> -u<user> -p community < SQL_Upgrade/003_migrate_all_questions_to_topic.sql

@@ -23,7 +23,9 @@ public class CorsConfig implements WebMvcConfigurer {
         registry.addMapping("/**")
                 .allowedOriginPatterns(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD")
-                .allowedHeaders("*")
+                // 只放行前端实际发送的请求头：统一封装只带 Accept，写接口额外带 Content-Type。
+                // 不使用通配符，避免跨域预检把任意自定义头都放进来。
+                .allowedHeaders("Accept", "Content-Type")
                 .exposedHeaders("Content-Disposition")
                 .allowCredentials(true)
                 .maxAge(3600);

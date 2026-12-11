@@ -5,6 +5,7 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.mapper.UserMapper;
 import com.buguagaoshu.community.mapper.UserPermissionMapper;
 import com.buguagaoshu.community.model.UserPermission;
+import com.buguagaoshu.community.service.OnlineUserService;
 import com.buguagaoshu.community.service.RbacService;
 import com.buguagaoshu.community.service.UserBanService;
 import com.buguagaoshu.community.service.UserService;
@@ -41,13 +42,17 @@ public class UserServiceImpl implements UserService {
 
     private final UserBanService userBanService;
 
+    private final OnlineUserService onlineUserService;
+
     @Autowired
     public UserServiceImpl(UserMapper userMapper, UserPermissionMapper userPermissionMapper,
-                           RbacService rbacService, UserBanService userBanService) {
+                           RbacService rbacService, UserBanService userBanService,
+                           OnlineUserService onlineUserService) {
         this.userMapper = userMapper;
         this.userPermissionMapper = userPermissionMapper;
         this.rbacService = rbacService;
         this.userBanService = userBanService;
+        this.onlineUserService = onlineUserService;
     }
 
     @Override
@@ -133,6 +138,17 @@ public class UserServiceImpl implements UserService {
     @Override
     public int updateUserPasswordById(long id, String newPassword) {
         return userMapper.updateUserPasswordById(id, StringUtil.BCryptPassword(newPassword));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int updatePasswordAndRevokeTokens(long id, String newPassword) {
+        int rows = userMapper.updateUserPasswordById(id, StringUtil.BCryptPassword(newPassword));
+        if (rows == 1) {
+            // 与密码更新同事务：吊销失败则整体回滚，不会留下「密码已改、旧 token 仍有效」的窗口
+            onlineUserService.deleteOnlineUserById(id);
+        }
+        return rows;
     }
 
     @Override

@@ -1,7 +1,6 @@
 package com.buguagaoshu.community.config;
 
 
-import com.buguagaoshu.community.component.MyLocaleResolver;
 import com.buguagaoshu.community.util.JwtUtil;
 import org.springframework.boot.web.error.ErrorPage;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
@@ -11,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-import org.springframework.web.servlet.LocaleResolver;
 
 /**
  * @author Pu Zhiwei {@literal puzhiweipuzhiwei@foxmail.com}
@@ -20,15 +18,6 @@ import org.springframework.web.servlet.LocaleResolver;
  */
 @Configuration
 public class MyConfig {
-
-    /**
-     * 将 MyLocaleResolver 添加到容器
-     */
-    @Bean
-    public LocaleResolver localeResolver() {
-        return new MyLocaleResolver();
-    }
-
 
     @Bean
     public JwtUtil jwtUtil() {

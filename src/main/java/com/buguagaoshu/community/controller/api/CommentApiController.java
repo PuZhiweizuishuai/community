@@ -1,9 +1,11 @@
 package com.buguagaoshu.community.controller.api;
 
 import com.buguagaoshu.community.annotation.RequirePermission;
+import com.buguagaoshu.community.component.ContentGuardService;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.CommentCreateDto;
 import com.buguagaoshu.community.dto.CommentDto;
+import com.buguagaoshu.community.dto.CommentEditDto;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionAccessDto;
 import com.buguagaoshu.community.dto.ResultDTO;
@@ -17,6 +19,7 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.CommentService;
 import com.buguagaoshu.community.service.QuestionAccessService;
 import com.buguagaoshu.community.service.SiteCacheService;
+import com.buguagaoshu.community.service.UserBlockService;
 import com.buguagaoshu.community.util.AuthUtil;
 import com.buguagaoshu.community.captcha.CaptchaUtil;
 import jakarta.validation.Valid;
@@ -41,16 +44,22 @@ public class CommentApiController {
     private final QuestionMapper questionMapper;
     private final CommentMapper commentMapper;
     private final QuestionAccessService questionAccessService;
+    private final ContentGuardService contentGuardService;
+    private final UserBlockService userBlockService;
 
     @Autowired
     public CommentApiController(CommentService commentService, SiteCacheService siteCache,
                                 QuestionMapper questionMapper, CommentMapper commentMapper,
-                                QuestionAccessService questionAccessService) {
+                                QuestionAccessService questionAccessService,
+                                ContentGuardService contentGuardService,
+                                UserBlockService userBlockService) {
         this.commentService = commentService;
         this.siteCache = siteCache;
         this.questionMapper = questionMapper;
         this.commentMapper = commentMapper;
         this.questionAccessService = questionAccessService;
+        this.contentGuardService = contentGuardService;
+        this.userBlockService = userBlockService;
     }
 
 
@@ -68,6 +77,8 @@ public class CommentApiController {
             throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
         requireQuestionContent(question, request);
+        // 评论频率限制：新用户阈值更严，管理员不受限制
+        contentGuardService.checkCommentRate(user);
 
         Comment comment = new Comment();
         comment.setQuestionId(commentDto.getQuestionId());
@@ -105,13 +116,16 @@ public class CommentApiController {
             throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
         requireQuestionContent(question, request);
-        return ResultDTO.okOf(commentService.getTwoLevelCommentByParent(commentId, page, size));
+        User viewer = AuthUtil.currentUser(request);
+        return ResultDTO.okOf(commentService.getTwoLevelCommentByParent(commentId, page, size,
+                viewer == null ? null : viewer.getId()));
     }
 
     /** 评论读写前统一校验问题内容权限，防止通过评论 ID 绕过话题/登录可见限制 */
     private void requireQuestionContent(Question question, HttpServletRequest request) {
+        User viewer = AuthUtil.currentUser(request);
         QuestionAccessDto access = questionAccessService.resolve(question,
-                AuthUtil.currentUser(request), AuthUtil.currentAdmin(request));
+                viewer, AuthUtil.currentAdmin(request));
         if (!access.visible()) {
             throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
@@ -121,6 +135,26 @@ public class CommentApiController {
         if (!access.canViewContent()) {
             throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
+        // 拉黑后双方内容互相不可见：评论接口同样按不存在处理
+        if (viewer != null && viewer.getId() != question.getUserId()
+                && AuthUtil.currentAdmin(request) == null
+                && userBlockService.isBlockedEitherWay(viewer.getId(), question.getUserId())) {
+            throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 作者限时编辑自己的评论（创建后 5 分钟内）。所有权与时间窗校验在服务层，
+     * 审核开启时编辑后重新进入审核队列。
+     */
+    @PutMapping("/api/comment/{commentId}")
+    public ResultDTO<CommentDto> editComment(@PathVariable("commentId") @Positive(message = "评论 ID 不合法") long commentId,
+                                             @Valid @RequestBody CommentEditDto body,
+                                             HttpServletRequest request) {
+        User user = AuthUtil.requireUser(request);
+        CommentDto edited = commentService.editOwnComment(commentId, body.getContent(), user);
+        siteCache.invalidate(SiteCacheService.HOME);
+        return okOf(edited);
     }
 
     /**

@@ -7,6 +7,7 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { useMetaStore } from '@/stores/meta'
 import { useThemeStore } from '@/stores/theme'
+import { useNotificationPolling } from '@/composables/useNotificationPolling'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import ToastHost from '@/components/ToastHost.vue'
@@ -26,6 +27,9 @@ const stopLoading = onLoadingChange((value) => (loading.value = value))
 onBeforeUnmount(() => stopLoading())
 
 meta.load()
+
+// 登录后每分钟轮询未读数，刷新顶栏角标
+useNotificationPolling()
 
 const bare = computed(() => !!route.meta.bare || route.name === 'admin-login')
 const adminArea = computed(() => !!route.meta.adminArea && !bare.value)

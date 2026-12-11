@@ -1,8 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Ban, Heart, Lock, MessageSquareText, SquarePen, Star, Tags, Trophy, UserMinus, UserPlus, Users } from '@lucide/vue'
-import { discoverApi, interactionApi, assetUrl } from '@/api'
+import { Ban, Heart, Lock, MessageSquareText, ShieldOff, SquarePen, Star, Tags, Trophy, UserMinus, UserPlus, Users } from '@lucide/vue'
+import { discoverApi, interactionApi, assetUrl, userBlockApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import Avatar from '@/components/Avatar.vue'
@@ -24,6 +24,8 @@ const page = computed(() => route.query.page || '1')
 const data = ref(null)
 const followed = ref(false)
 const showDetail = ref(false)
+// 拉黑：双向屏蔽内容与评论，是社区标配的轻治理手段
+const blocked = ref(false)
 
 const tabs = [
   { value: 'posts', label: 'TA 的问题', icon: MessageSquareText },
@@ -36,8 +38,34 @@ const tabs = [
 async function load() {
   data.value = await discoverApi.userHome(userId.value, { page: page.value, size: 15, tab: tab.value })
   followed.value = !!data.value.isFollowUser
+  blocked.value = false
+  if (session.loggedIn && !data.value.isSelf) {
+    try {
+      const result = await userBlockApi.status(userId.value)
+      blocked.value = !!result?.blocked
+    } catch {
+      // 拉黑状态获取失败不影响主页浏览
+      blocked.value = false
+    }
+  }
 }
 watch([userId, tab, page], load, { immediate: true })
+
+async function toggleBlock() {
+  if (!session.loggedIn) {
+    toast.warning('请先登录')
+    return router.push({ name: 'sign-in', query: { redirect: route.fullPath } })
+  }
+  if (blocked.value) {
+    await userBlockApi.unblock(userId.value)
+    blocked.value = false
+    toast.success('已取消拉黑')
+    return
+  }
+  await userBlockApi.block(userId.value)
+  blocked.value = true
+  toast.success('已拉黑，双方的内容与评论将互相不可见')
+}
 
 function go(patch) {
   router.push({ name: 'user', params: { userId: userId.value }, query: { ...route.query, ...patch } })
@@ -96,6 +124,17 @@ meta.loadAds('userHome')
           <button v-else class="btn btn-sm" :class="followed ? 'btn-outline' : 'btn-primary'" type="button" @click="toggleFollow">
             <component :is="followed ? UserMinus : UserPlus" class="size-4" />
             {{ followed ? '取消关注' : '关注 TA' }}
+          </button>
+          <button
+            v-if="!data.isSelf && session.loggedIn"
+            class="btn btn-ghost btn-sm"
+            :class="blocked ? 'text-rose-500' : ''"
+            type="button"
+            :title="blocked ? '取消拉黑' : '拉黑后双方内容与评论互相不可见'"
+            @click="toggleBlock"
+          >
+            <ShieldOff class="size-4" />
+            {{ blocked ? '已拉黑' : '拉黑' }}
           </button>
         </div>
       </div>

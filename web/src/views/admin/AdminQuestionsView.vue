@@ -1,6 +1,5 @@
-<script setup>
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+﻿<script setup>
+import { ref, watch } from 'vue'
 import {
   ArrowUpRight,
   Eye,
@@ -13,6 +12,7 @@ import {
   X,
 } from '@lucide/vue'
 import { adminApi, questionApi } from '@/api'
+import { useAdminList } from '@/composables/useAdminList'
 import { useConfirmStore } from '@/stores/confirm'
 import { useMetaStore } from '@/stores/meta'
 import { useToastStore } from '@/stores/toast'
@@ -21,19 +21,25 @@ import Avatar from '@/components/Avatar.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import Pagination from '@/components/Pagination.vue'
 
-const route = useRoute()
-const router = useRouter()
 const meta = useMetaStore()
 const toast = useToastStore()
 const confirm = useConfirmStore()
 
-const status = computed(() => String(route.query.status ?? '-1'))
-const page = computed(() => route.query.page || '1')
-const keywordQuery = computed(() => String(route.query.keyword || ''))
-const keyword = ref(keywordQuery.value)
+const { data, filters, loading, applyFilters, goPage, reload } = useAdminList(
+  (params, options) => adminApi.questions(params, options),
+  {
+    filters: { status: '-1', keyword: '' },
+    size: 20,
+    routeName: 'admin-questions',
+  },
+)
 
-const data = ref(null)
-const loading = ref(false)
+const keyword = ref(filters.keyword)
+// URL 变化（刷新 / 前进后退）时同步搜索框，保持输入与已生效筛选一致
+watch(() => filters.keyword, (value) => {
+  keyword.value = value
+})
+
 const busyId = ref(null)
 const detail = ref(null)
 const detailLoading = ref(false)
@@ -71,33 +77,8 @@ function hiddenTagCount(item) {
   return Math.max(0, tagsOf(item).length - 3)
 }
 
-async function load() {
-  loading.value = true
-  try {
-    data.value = await adminApi.questions({
-      status: status.value,
-      keyword: keywordQuery.value,
-      page: page.value,
-      size: 20,
-    })
-  } finally {
-    loading.value = false
-  }
-}
-watch([status, page, keywordQuery], load, { immediate: true })
-watch(keywordQuery, (value) => {
-  keyword.value = value
-})
-
-function updateQuery(patch) {
-  const next = { ...route.query, page: 1, ...patch }
-  if (!next.keyword) delete next.keyword
-  if (next.status === '-1') delete next.status
-  router.push({ name: 'admin-questions', query: next })
-}
-
 function submitSearch() {
-  updateQuery({ keyword: keyword.value.trim() || '' })
+  applyFilters({ keyword: keyword.value.trim() || '' })
 }
 
 async function openDetail(item) {
@@ -124,7 +105,7 @@ async function remove(item) {
     await questionApi.adminRemove(item.questionId)
     toast.success('问题已删除')
     detail.value = null
-    await load()
+    await reload()
   } finally {
     busyId.value = null
   }
@@ -144,7 +125,7 @@ async function recover(item) {
     await questionApi.recover(item.questionId)
     toast.success('问题已恢复')
     detail.value = null
-    await load()
+    await reload()
   } finally {
     busyId.value = null
   }
@@ -172,7 +153,7 @@ async function recover(item) {
             </p>
           </div>
         </div>
-        <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="load">
+        <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="reload">
           <RefreshCw class="size-4" :class="loading ? 'animate-spin' : ''" />刷新
         </button>
       </div>
@@ -187,12 +168,12 @@ async function recover(item) {
             :key="tab.value"
             class="rounded-md px-3 py-1.5 text-sm font-medium transition"
             :class="
-              status === tab.value
+              filters.status === tab.value
                 ? 'ui-bg shadow-sm ui-text-brand'
                 : 'ui-text-base hover:ui-text-strong'
             "
             type="button"
-            @click="updateQuery({ status: tab.value })"
+            @click="applyFilters({ status: tab.value })"
           >
             {{ tab.label }}
           </button>
@@ -323,9 +304,9 @@ async function recover(item) {
                   <Inbox class="size-9 ui-text-muted" :stroke-width="1.5" />
                   <p class="mt-2">
                     {{
-                      status === '0'
+                      filters.status === '0'
                         ? '当前没有已删除的问题'
-                        : keywordQuery
+                        : filters.keyword
                           ? '没有符合条件的问题'
                           : '暂无问题'
                     }}
@@ -340,7 +321,7 @@ async function recover(item) {
         </table>
       </div>
       <div class="px-4 pb-2">
-        <Pagination :pagination="data" @change="updateQuery({ page: $event })" />
+        <Pagination :pagination="data" @change="goPage" />
       </div>
     </section>
 

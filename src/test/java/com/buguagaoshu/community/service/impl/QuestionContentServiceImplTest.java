@@ -7,6 +7,7 @@ import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.mapper.CommentMapper;
 import com.buguagaoshu.community.mapper.QuestionContentMapper;
 import com.buguagaoshu.community.mapper.QuestionMapper;
+import com.buguagaoshu.community.model.Comment;
 import com.buguagaoshu.community.model.Question;
 import com.buguagaoshu.community.model.QuestionContent;
 import com.buguagaoshu.community.model.User;
@@ -89,7 +90,7 @@ class QuestionContentServiceImplTest {
         assertTrue(contents.stream().noneMatch(QuestionContentDto::isLocked));
         assertEquals("密码内容", contents.get(1).getContent());
         assertEquals("回复内容", contents.get(2).getContent());
-        verify(commentMapper, never()).selectCountByQuery(any());
+        verify(commentMapper, never()).selectOneByQuery(any());
     }
 
     @Test
@@ -100,7 +101,7 @@ class QuestionContentServiceImplTest {
 
     @Test
     void repliedUserSeesReplySegmentButNotPasswordSegment() {
-        when(commentMapper.selectCountByQuery(any())).thenReturn(1L);
+        when(commentMapper.selectOneByQuery(any())).thenReturn(new Comment());
         List<QuestionContentDto> contents = service.visibleContents(1, 1, user(2), false);
         assertTrue(contents.get(1).isLocked());
         assertFalse(contents.get(2).isLocked());
@@ -109,7 +110,7 @@ class QuestionContentServiceImplTest {
 
     @Test
     void strangerWhoNeverRepliedCannotSeeReplySegment() {
-        when(commentMapper.selectCountByQuery(any())).thenReturn(0L);
+        when(commentMapper.selectOneByQuery(any())).thenReturn(null);
         List<QuestionContentDto> contents = service.visibleContents(1, 1, user(2), false);
         assertTrue(contents.get(2).isLocked());
         assertNull(contents.get(2).getContent());

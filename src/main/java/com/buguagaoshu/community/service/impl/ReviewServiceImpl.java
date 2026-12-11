@@ -314,7 +314,10 @@ public class ReviewServiceImpl implements ReviewService {
             notificationService.createSystemNotification(question.getUserId(), admin.getId(),
                     question.getQuestionId(), -1, NotificationTypeEnum.REVIEW_QUESTION_PASS.getType(),
                     "审核通过后已自动公开展示，如有需要可以继续编辑完善内容");
-            invalidateQuestionCache();
+            // 审核期间正文不可见，@提及 在通过后统一发送
+            notificationService.notifyMentions(question.getQuestionId(), -1, question.getUserId(),
+                    questionTextForMention(question));
+            invalidateQuestionCache(id);
             log.info("管理员 {} 审核通过问题 {}", admin.getId(), id);
             return;
         }
@@ -383,6 +386,7 @@ public class ReviewServiceImpl implements ReviewService {
             notificationService.createSystemNotification(question.getUserId(), admin.getId(),
                     question.getQuestionId(), -1, NotificationTypeEnum.REVIEW_QUESTION_REJECT.getType(),
                     rejectContent(cleanReason, cleanSuggestion, null));
+            invalidateQuestionCache(id);
             log.info("管理员 {} 驳回问题 {}：{}", admin.getId(), id, cleanReason);
             return;
         }
@@ -600,6 +604,18 @@ public class ReviewServiceImpl implements ReviewService {
         return builder.toString();
     }
 
+    /** 审核通过后解析 @提及 需要的文本：标题 + 全部正文段落 */
+    private String questionTextForMention(Question question) {
+        StringBuilder builder = new StringBuilder(question.getTitle() == null ? "" : question.getTitle());
+        for (com.buguagaoshu.community.dto.QuestionContentDto content
+                : questionContentService.visibleContents(question.getQuestionId(), question.getUserId(), null, true)) {
+            if (content.getContent() != null) {
+                builder.append('\n').append(content.getContent());
+            }
+        }
+        return builder.toString();
+    }
+
     private void writeLog(ReviewTargetTypeEnum type, long targetId, ReviewActionEnum action,
                           long operatorId, String reason, String suggestion) {
         ContentReviewLog log = new ContentReviewLog();
@@ -613,10 +629,12 @@ public class ReviewServiceImpl implements ReviewService {
         reviewLogMapper.insertSelective(log);
     }
 
-    private void invalidateQuestionCache() {
+    /** 审核结果会改变问题的可见状态：列表缓存与详情缓存都要失效 */
+    private void invalidateQuestionCache(long questionId) {
         CacheInvalidation.afterCommit(() -> {
             siteCache.invalidate(SiteCacheService.HOME);
             siteCache.invalidate(SiteCacheService.META + "hots");
+            siteCache.evict(SiteCacheService.DETAIL + questionId);
         });
     }
 }

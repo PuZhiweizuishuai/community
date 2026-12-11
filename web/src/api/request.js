@@ -22,12 +22,14 @@ export const ASSET_BASE = import.meta.env.VITE_ASSET_BASE || ''
 
 /** 业务/网络错误：status 与后端响应体 status、HTTP 状态码保持一致 */
 export class ApiError extends Error {
-  constructor(message, { status = 0, payload = null, cause } = {}) {
+  constructor(message, { status = 0, payload = null, cause, canceled = false } = {}) {
     super(message || '请求失败，请稍后重试')
     this.name = 'ApiError'
     this.status = status
     this.payload = payload
     this.cause = cause
+    /** 主动取消（竞态作废）而非真实失败：调用方应静默忽略 */
+    this.canceled = canceled
   }
 }
 
@@ -35,6 +37,9 @@ let loadingCount = 0
 const loadingListeners = new Set()
 let errorHandler = null
 let unauthorizedHandler = null
+
+/** 进行中的同 key 请求：新请求发起时取消旧请求，避免旧响应晚到覆盖新数据 */
+const inflight = new Map()
 
 /** 订阅全局 loading 状态（返回取消订阅函数） */
 export function onLoadingChange(listener) {
@@ -131,17 +136,25 @@ export async function request(path, options = {}) {
     bodyType = 'json',
     headers: extraHeaders = {},
     signal,
-    timeout = 20000,
+    // 上传走同一通道：慢网络下 10MB 文件 20 秒必然超时，因此 multipart 单独放宽
+    timeout = bodyType === 'multipart' ? 600000 : 20000,
     loading = true,
     silent = false,
     raw = false,
     responseType = 'json',
+    // 同 key 的并发请求只保留最后一个（列表筛选、快速切换 tab 等场景）
+    key = null,
   } = options
 
   const url = appendParams(joinUrl(path), params)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeout)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeout)
   if (signal) signal.addEventListener('abort', () => controller.abort(), { once: true })
+  const cancelPrevious = beginRequest(key, controller)
 
   const headers = { ...defaultHeaders(bodyType), ...extraHeaders }
   const init = {
@@ -184,6 +197,10 @@ export async function request(path, options = {}) {
     if (raw || responseType !== 'json') return payload
     return normalize(payload)
   } catch (error) {
+    // 主动取消（被同 key 的新请求或调用方 signal 作废）：静默结束，不提示、不当作失败
+    if (error?.name === 'AbortError' && !timedOut) {
+      throw new ApiError('请求已取消', { cause: error, canceled: true })
+    }
     const apiError =
       error instanceof ApiError
         ? error
@@ -195,7 +212,19 @@ export async function request(path, options = {}) {
     throw apiError
   } finally {
     clearTimeout(timer)
+    cancelPrevious()
     if (loading) changeLoading(-1)
+  }
+}
+
+/** 登记同 key 请求并取消上一个；返回释放函数（只清理自己登记的条目） */
+function beginRequest(key, controller) {
+  if (!key) return () => {}
+  const previous = inflight.get(key)
+  if (previous && previous !== controller) previous.abort()
+  inflight.set(key, controller)
+  return () => {
+    if (inflight.get(key) === controller) inflight.delete(key)
   }
 }
 
@@ -208,7 +237,10 @@ export const api = {
   patch: (path, data, options = {}) => request(path, { ...options, method: 'PATCH', data, bodyType: 'json' }),
   /** 表单编码提交，兼容后端大量以 @RequestParam 接收的老接口 */
   form: (path, data, options = {}) => request(path, { ...options, method: 'POST', data, bodyType: 'form' }),
-  /** multipart 上传，返回原始响应，便于 Vditor / 头像上传按自身协议解析 */
+  /**
+   * multipart 上传，返回原始响应，便于 Vditor / 头像上传按自身协议解析。
+   * 默认超时 10 分钟（见 request 的 bodyType 判断），慢网络大文件不再 20 秒被中断。
+   */
   upload: (path, formData, options = {}) =>
     request(joinUrl(path), {
       ...options,

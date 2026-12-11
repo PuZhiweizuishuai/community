@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 
 /**
  * 列表页作者信息批量装配：一次 IN 查询取用户（可选权限），替代逐条 select 的 N+1。
- * 返回的 User 已剥离密码。
+ * 查询走展示投影（{@link UserMapper#selectDisplayByIds}），密码与邮箱不进入应用内存。
  */
 @Component
 public class UserBatchLoader {
@@ -40,7 +40,7 @@ public class UserBatchLoader {
         if (distinct.isEmpty()) {
             return Map.of();
         }
-        List<User> users = userMapper.selectListByIds(distinct);
+        List<User> users = userMapper.selectDisplayByIds(distinct);
         Map<Long, User> userMap = new HashMap<>(users.size());
         for (User user : users) {
             user.clean();

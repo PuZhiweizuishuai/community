@@ -107,7 +107,7 @@ public class MetaApiController {
         data.put("topicTypes", siteCache.get(SiteCacheService.CLASSIFICATION + "topic", 300_000,
                 this::topicTypes));
         // 在线人数会查库，缓存 30 秒避免每次请求都打 MySQL
-        data.put("onlineCount", siteCache.get(SiteCacheService.META + "onlineCount", 30_000,
+        data.put("onlineCount", siteCache.getCount(SiteCacheService.META + "onlineCount", 30_000,
                 onlineUserService::selectOnlineUserCount));
         // 聊天室开关：前台据此隐藏入口与路由守卫
         data.put("chatEnabled", systemConfigService.isChatEnabled());

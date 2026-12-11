@@ -53,8 +53,8 @@ const REPORT_TYPES = [18, 19]
 // 审核通过 / 未通过，用于给图标配色
 const PASS_TYPES = [12, 13, 20, 22, 25]
 const REJECT_TYPES = [14, 15, 21, 23, 26]
-// 可以直接回复的消息：别人回复了我的问题 / 我的评论
-const REPLY_TYPES = [1, 2]
+// 可以直接回复的消息：别人回复了我的问题 / 我的评论，以及在内容中 @ 了我
+const REPLY_TYPES = [1, 2, 28]
 
 const includes = (list, value) => list.includes(Number(value))
 
@@ -127,6 +127,13 @@ async function load() {
   }
 }
 watch([type, page], load, { immediate: true })
+// 收到实时推送时刷新当前列表，未读数与消息内容同步更新
+watch(
+  () => session.notificationPushedAt,
+  (value) => {
+    if (value) load()
+  },
+)
 
 function go(patch) {
   router.push({ name: 'messages', query: { ...route.query, ...patch } })

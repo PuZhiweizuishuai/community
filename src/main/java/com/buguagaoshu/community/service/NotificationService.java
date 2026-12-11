@@ -71,4 +71,14 @@ public interface NotificationService {
      */
     void notifyQuestionStatusChange(Question question, long notifierId,
                                     NotificationTypeEnum questionType, NotificationTypeEnum commentType);
+
+    /**
+     * 解析正文 / 评论中的 {@code @昵称}，给被提及用户发送 MENTION 通知。
+     *
+     * @param questionId 消息跳转的问题 ID
+     * @param commentId  消息关联的评论 ID，问题正文传 -1
+     * @param notifierId 发起人（作者 / 评论者）
+     * @param text       待解析文本
+     */
+    void notifyMentions(long questionId, long commentId, long notifierId, String text);
 }

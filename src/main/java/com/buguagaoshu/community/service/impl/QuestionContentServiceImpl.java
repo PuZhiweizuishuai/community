@@ -119,10 +119,11 @@ public class QuestionContentServiceImpl implements QuestionContentService {
 
     /** 回复可见判定：对该问题发表过任意层级、且已通过审核的评论即算已回复 */
     private boolean hasCommented(long questionId, long userId) {
-        return commentMapper.selectCountByQuery(QueryWrapper.create()
+        // 存在性判断：命中一条即返回，不扫描该用户在此问题下的全部评论
+        return commentMapper.selectOneByQuery(QueryWrapper.create()
                 .where(COMMENT.QUESTION_ID.eq(questionId))
                 .and(COMMENT.COMMENTATOR.eq(userId))
                 .and(COMMENT.STATUS.eq(1))
-                .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()))) > 0;
+                .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()))) != null;
     }
 }

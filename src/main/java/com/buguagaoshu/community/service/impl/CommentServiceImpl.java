@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.service.impl;
 
+import com.buguagaoshu.community.component.ContentGuardService;
 import com.buguagaoshu.community.component.UserBatchLoader;
 import com.buguagaoshu.community.dto.CommentDto;
 import com.buguagaoshu.community.dto.PaginationDto;
@@ -16,7 +17,9 @@ import com.buguagaoshu.community.mapper.QuestionMapper;
 import com.buguagaoshu.community.model.*;
 import com.buguagaoshu.community.service.CommentService;
 import com.buguagaoshu.community.service.NotificationService;
+import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.SystemConfigService;
+import com.buguagaoshu.community.service.UserBlockService;
 import com.buguagaoshu.community.util.NotificationTextUtil;
 import com.buguagaoshu.community.util.NumberUtils;
 import com.buguagaoshu.community.util.StringUtil;
@@ -27,6 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import static com.buguagaoshu.community.model.table.CommentTableDef.COMMENT;
@@ -54,17 +59,43 @@ public class CommentServiceImpl implements CommentService {
 
     private final SystemConfigService systemConfigService;
 
+    private final SiteCacheService siteCache;
+
+    private final ContentGuardService contentGuardService;
+
+    private final UserBlockService userBlockService;
+
+    /** 一级评论 total 缓存时长：评论数短暂滞后不影响翻页 */
+    private static final long COUNT_CACHE_MILLIS = 30_000L;
+
+    /** 评论可编辑窗口：创建后 5 分钟内 */
+    private static final long COMMENT_EDIT_WINDOW_MILLIS = 5 * 60 * 1000L;
+
+    /** 与 CommentCreateDto 的 @Size(max = 5000) 保持一致 */
+    private static final int MAX_COMMENT_LENGTH = 5000;
+
+    /**
+     * 热门排序候选集上限：BEST_LIKE / BEST_COMMENT 按计数列排序无法走索引（filesort），
+     * 改为取最近 N 条一级评论后在内存排序，避免全量排序拖垮热点帖子。
+     */
+    private static final int HOT_SORT_CANDIDATE_LIMIT = 500;
+
 
     @Autowired
     public CommentServiceImpl(CommentMapper commentMapper, QuestionMapper questionMapper,
                               NotificationMapper notificationMapper, NotificationService notificationService,
-                              UserBatchLoader userBatchLoader, SystemConfigService systemConfigService) {
+                              UserBatchLoader userBatchLoader, SystemConfigService systemConfigService,
+                              SiteCacheService siteCache, ContentGuardService contentGuardService,
+                              UserBlockService userBlockService) {
         this.commentMapper = commentMapper;
         this.questionMapper = questionMapper;
         this.notificationMapper = notificationMapper;
         this.notificationService = notificationService;
         this.userBatchLoader = userBatchLoader;
         this.systemConfigService = systemConfigService;
+        this.siteCache = siteCache;
+        this.contentGuardService = contentGuardService;
+        this.userBlockService = userBlockService;
     }
 
 
@@ -91,10 +122,13 @@ public class CommentServiceImpl implements CommentService {
             throw new CustomizeException(CustomizeErrorCode.CONTENT_UNDER_REVIEW);
         }
 
-        boolean reviewRequired = systemConfigService.isReviewEnabled();
+        // 机审转人审：命中敏感词或新用户首评时，即使站点关闭审核也强制进入待审队列
+        ContentGuardService.ForceReview forceReview = contentGuardService.decideReview(
+                comment.getCommentator(), comment.getContent());
+        boolean reviewRequired = systemConfigService.isReviewEnabled()
+                || forceReview != ContentGuardService.ForceReview.NONE;
         comment.setReviewStatus(reviewRequired
                 ? ReviewStatusEnum.PENDING.getStatus() : ReviewStatusEnum.APPROVED.getStatus());
-
         // 回复链路只加载一次目标与根评论，后续计数/通知直接复用内存对象
         Comment target = null;
         Comment root = null;
@@ -120,7 +154,7 @@ public class CommentServiceImpl implements CommentService {
         comment.setStatus(1);
 
         if (reviewRequired) {
-            notifyReviewSubmitted(comment);
+            notifyReviewSubmitted(comment, forceReview);
         } else {
             publishApprovedComment(comment, question, target, root);
         }
@@ -176,29 +210,35 @@ public class CommentServiceImpl implements CommentService {
                     NotificationTextUtil.shortText(comment.getContent(), 120),
                     NotificationTypeEnum.REPLY_QUESTION, question.getQuestionId(), comment.getCommentId());
         }
+        // @提及：评论正文里被点名的用户同样收到提醒
+        notificationService.notifyMentions(question.getQuestionId(), comment.getCommentId(),
+                comment.getCommentator(), comment.getContent());
     }
 
     /**
      * 评论进入审核区时给作者一条系统消息，解释为什么暂时看不到自己的评论。
      * 标题是「你的评论已提交审核」，详情只留评论摘要，不再复述标题。
      */
-    private void notifyReviewSubmitted(Comment comment) {
+    private void notifyReviewSubmitted(Comment comment, ContentGuardService.ForceReview forceReview) {
+        String content;
+        if (forceReview == ContentGuardService.ForceReview.SENSITIVE_WORD) {
+            content = contentGuardService.sensitiveWordHint();
+        } else if (forceReview == ContentGuardService.ForceReview.NEW_USER) {
+            content = contentGuardService.newUserHint();
+        } else {
+            content = "通过审核后会自动公开展示：" + NotificationTextUtil.shortText(comment.getContent(), 120);
+        }
         notificationService.createSystemNotification(comment.getCommentator(), comment.getCommentator(),
                 comment.getQuestionId(), comment.getCommentId(),
-                NotificationTypeEnum.REVIEW_COMMENT_PENDING.getType(),
-                "通过审核后会自动公开展示：" + NotificationTextUtil.shortText(comment.getContent(), 120));
+                NotificationTypeEnum.REVIEW_COMMENT_PENDING.getType(), content);
     }
 
     /**
-     * 向上查找根评论，兼容历史上「回复二级评论」把 parentCommentId 写成二级评论 ID 的数据。
+     * 向上查找根评论：一次递归查询完成，兼容历史上「回复二级评论」把 parentCommentId
+     * 写成二级评论 ID 的数据（递归上限 10 层）。
      */
     private Comment resolveRootComment(Comment comment) {
-        Comment root = comment;
-        for (int depth = 0; depth < 10 && root != null
-                && root.getType() == CommentTypeEnum.COMMENT.getType(); depth++) {
-            root = selectCommentByCommentId(root.getParentCommentId());
-        }
-        return root;
+        return commentMapper.selectRootComment(comment.getCommentId());
     }
 
     @Override
@@ -231,6 +271,79 @@ public class CommentServiceImpl implements CommentService {
         }
     }
 
+    /**
+     * 作者限时编辑评论：只允许创建后 5 分钟内修改，编辑后打上「已编辑」标记。
+     *
+     * <p>站点开启审核（或命中敏感词 / 新用户）时，编辑后重新进入待审核队列并回退计数，
+     * 审核通过时由审核流程重新计数与通知，防止编辑成为绕过审核的后门。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CommentDto editOwnComment(long commentId, String content, User user) {
+        String clean = content == null ? "" : content.trim();
+        if (clean.isEmpty()) {
+            throw new CustomizeException(CustomizeErrorCode.CONTENT_IS_EMPTY);
+        }
+        if (clean.length() > MAX_COMMENT_LENGTH) {
+            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR.getCode(),
+                    "评论内容不能超过 " + MAX_COMMENT_LENGTH + " 个字符");
+        }
+        Comment comment = commentMapper.selectOneById(commentId);
+        if (comment == null || comment.getStatus() != 1) {
+            throw new CustomizeException(CustomizeErrorCode.NOT_FOUND.getCode(), "评论不存在或已被删除");
+        }
+        if (comment.getCommentator() != user.getId()) {
+            throw new CustomizeException(CustomizeErrorCode.FORBIDDEN);
+        }
+        long now = System.currentTimeMillis();
+        if (now - comment.getCreateTime() > COMMENT_EDIT_WINDOW_MILLIS) {
+            throw new CustomizeException(CustomizeErrorCode.COMMENT_EDIT_EXPIRED);
+        }
+        if (clean.equals(comment.getContent())) {
+            return toCommentDtos(List.of(comment)).get(0);
+        }
+
+        boolean wasApproved = comment.getReviewStatus() == ReviewStatusEnum.APPROVED.getStatus();
+        ContentGuardService.ForceReview forceReview = contentGuardService.decideReview(user.getId(), clean);
+        boolean pending = systemConfigService.isReviewEnabled()
+                || forceReview != ContentGuardService.ForceReview.NONE;
+        int reviewStatus = pending
+                ? ReviewStatusEnum.PENDING.getStatus() : ReviewStatusEnum.APPROVED.getStatus();
+
+        if (commentMapper.updateOwnContent(commentId, user.getId(), clean, now, reviewStatus) != 1) {
+            throw new CustomizeException(CustomizeErrorCode.CONFLICT);
+        }
+        // 已公开评论重新进入审核：先回退计数，审核通过时会重新计数并通知被回复人
+        if (wasApproved && pending) {
+            adjustCommentCount(comment, -1);
+        }
+        comment.setContent(clean);
+        comment.setModifiedTime(now);
+        comment.setEdited(1);
+        comment.setReviewStatus(reviewStatus);
+        comment.setReviewReason(null);
+        comment.setReviewSuggestion(null);
+
+        if (pending) {
+            String hint;
+            if (forceReview == ContentGuardService.ForceReview.SENSITIVE_WORD) {
+                hint = contentGuardService.sensitiveWordHint();
+            } else if (forceReview == ContentGuardService.ForceReview.NEW_USER) {
+                hint = contentGuardService.newUserHint();
+            } else {
+                hint = "修改后的内容已提交审核，通过后会重新公开展示："
+                        + NotificationTextUtil.shortText(clean, 120);
+            }
+            notificationService.createSystemNotification(comment.getCommentator(), comment.getCommentator(),
+                    comment.getQuestionId(), commentId,
+                    NotificationTypeEnum.REVIEW_COMMENT_PENDING.getType(), hint);
+        } else {
+            notificationService.notifyMentions(comment.getQuestionId(), commentId,
+                    comment.getCommentator(), clean);
+        }
+        return toCommentDtos(List.of(comment)).get(0);
+    }
+
     /** 删除评论后回退计数：问题回复数始终回退，二级回复同时回退根评论的回复数 */
     private void adjustCommentCount(Comment comment, int delta) {
         Question questionUpdate = new Question();
@@ -248,28 +361,34 @@ public class CommentServiceImpl implements CommentService {
 
     @Override
     public PaginationDto<CommentDto> getCommentDtoByQuestionIdForQuestion(String questionId, String page, String size, CommentSortTypeEnum commentSortTypeEnum) {
+        return getCommentDtoByQuestionIdForQuestion(questionId, page, size, commentSortTypeEnum, null);
+    }
+
+    @Override
+    public PaginationDto<CommentDto> getCommentDtoByQuestionIdForQuestion(
+            String questionId, String page, String size, CommentSortTypeEnum commentSortTypeEnum, Long viewerId) {
         long qId;
         try {
             qId = Long.valueOf(questionId);
         } catch (Exception e) {
             throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
         }
-        QueryWrapper query = QueryWrapper.create()
-                .where(COMMENT.QUESTION_ID.eq(qId))
-                .and(COMMENT.TYPE.eq(CommentTypeEnum.QUESTION.getType()))
-                .and(COMMENT.STATUS.eq(1))
-                .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()));
-        long allCommentNumber = commentMapper.selectCountByQuery(query);
+        Set<Long> hidden = userBlockService.hiddenUserIds(viewerId);
+        // 有屏蔽关系时总数必须按访问者实时统计，不能复用公共缓存
+        long allCommentNumber = hidden.isEmpty()
+                ? countRootComments(qId)
+                : commentMapper.selectCountByQuery(excludeHidden(rootCommentCondition(qId), hidden));
         // 计算分页参数
         long[] param = NumberUtils.getPageAndSize(page, size, allCommentNumber);
-        // 排序值相同的评论用时间与 ID 兜底，保证翻页结果稳定
-        switch (commentSortTypeEnum) {
-            case NEW -> query.orderBy(COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc());
-            case BEST_LIKE -> query.orderBy(COMMENT.LIKE_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
-            case BEST_COMMENT -> query.orderBy(COMMENT.COMMENT_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
-            default -> query.orderBy(COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+        List<Comment> comments;
+        if (commentSortTypeEnum == CommentSortTypeEnum.BEST_LIKE
+                || commentSortTypeEnum == CommentSortTypeEnum.BEST_COMMENT) {
+            comments = hotComments(qId, commentSortTypeEnum, param, hidden);
+        } else {
+            comments = commentMapper.selectListByQuery(
+                    excludeHidden(rootCommentQuery(qId, commentSortTypeEnum), hidden)
+                            .limit(param[0], param[1]));
         }
-        List<Comment> comments = commentMapper.selectListByQuery(query.limit(param[0], param[1]));
 
         PaginationDto<CommentDto> paginationDto = new PaginationDto<>();
         paginationDto.setData(toCommentDtos(comments));
@@ -278,19 +397,96 @@ public class CommentServiceImpl implements CommentService {
         return paginationDto;
     }
 
+    /**
+     * 屏蔽关系过滤：我拉黑的人 ∪ 拉黑我的人，双方评论互相不可见。
+     * 用原生条件拼接，避免为每个访问者生成不同形态的 SQL 缓存。
+     */
+    private QueryWrapper excludeHidden(QueryWrapper query, Set<Long> hidden) {
+        if (hidden == null || hidden.isEmpty()) {
+            return query;
+        }
+        StringBuilder sql = new StringBuilder("commentator not in (");
+        Object[] params = new Object[hidden.size()];
+        int index = 0;
+        for (Long id : hidden) {
+            if (index > 0) {
+                sql.append(',');
+            }
+            sql.append('?');
+            params[index++] = id;
+        }
+        sql.append(')');
+        return query.and(sql.toString(), params);
+    }
+
+    /** 一级评论过滤条件：问题 + 根类型 + 未删除 + 已通过审核 */
+    private QueryWrapper rootCommentCondition(long questionId) {
+        return QueryWrapper.create()
+                .where(COMMENT.QUESTION_ID.eq(questionId))
+                .and(COMMENT.TYPE.eq(CommentTypeEnum.QUESTION.getType()))
+                .and(COMMENT.STATUS.eq(1))
+                .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()));
+    }
+
+    /** 一级评论列表查询：排序值相同的评论用时间与 ID 兜底，保证翻页结果稳定 */
+    private QueryWrapper rootCommentQuery(long questionId, CommentSortTypeEnum sort) {
+        QueryWrapper query = rootCommentCondition(questionId);
+        switch (sort) {
+            case NEW -> query.orderBy(COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc());
+            case BEST_LIKE -> query.orderBy(COMMENT.LIKE_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+            case BEST_COMMENT -> query.orderBy(COMMENT.COMMENT_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+            default -> query.orderBy(COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+        }
+        return query;
+    }
+
+    /** 一级评论总数：30 秒内复用，避免每次翻页都对全部评论 COUNT */
+    private long countRootComments(long questionId) {
+        return siteCache.getCount(SiteCacheService.COUNT + "comment:" + questionId, COUNT_CACHE_MILLIS,
+                () -> commentMapper.selectCountByQuery(rootCommentCondition(questionId)));
+    }
+
+    /**
+     * 热门排序：计数列上没有索引，直接 order by 会对该问题下全部评论做 filesort。
+     * 改为取最近 {@link #HOT_SORT_CANDIDATE_LIMIT} 条一级评论后内存排序，再按页截取。
+     */
+    private List<Comment> hotComments(long questionId, CommentSortTypeEnum sort, long[] param, Set<Long> hidden) {
+        List<Comment> candidates = new ArrayList<>(commentMapper.selectListByQuery(
+                excludeHidden(rootCommentCondition(questionId), hidden)
+                        .orderBy(COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc())
+                        .limit(HOT_SORT_CANDIDATE_LIMIT)));
+        Comparator<Comment> comparator = sort == CommentSortTypeEnum.BEST_LIKE
+                ? Comparator.comparingLong(Comment::getLikeCount).reversed()
+                : Comparator.comparingLong(Comment::getCommentCount).reversed();
+        candidates.sort(comparator
+                .thenComparingLong(Comment::getCreateTime)
+                .thenComparingLong(Comment::getCommentId));
+        int from = (int) Math.min(param[0], candidates.size());
+        int to = (int) Math.min(from + param[1], candidates.size());
+        return candidates.subList(from, to);
+    }
+
     @Override
     public PaginationDto<CommentDto> getTwoLevelCommentByParent(String parentId, String page, String size) {
+        return getTwoLevelCommentByParent(parentId, page, size, null);
+    }
+
+    @Override
+    public PaginationDto<CommentDto> getTwoLevelCommentByParent(String parentId, String page, String size,
+                                                                Long viewerId) {
         long id;
         try {
             id = Long.valueOf(parentId);
         } catch (Exception e) {
             throw new CustomizeException(CustomizeErrorCode.COMMENT_NOT_FOUND);
         }
+        Set<Long> hidden = userBlockService.hiddenUserIds(viewerId);
         QueryWrapper query = QueryWrapper.create()
                 .where(COMMENT.PARENT_COMMENT_ID.eq(id))
                 .and(COMMENT.TYPE.eq(CommentTypeEnum.COMMENT.getType()))
                 .and(COMMENT.STATUS.eq(1))
                 .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()));
+        excludeHidden(query, hidden);
         long allCount = commentMapper.selectCountByQuery(query);
         long[] param = NumberUtils.getPageAndSize(page, size, allCount);
         List<Comment> comments = commentMapper.selectListByQuery(query

@@ -1,6 +1,7 @@
 package com.buguagaoshu.community.service.impl;
 
 import com.buguagaoshu.community.cache.ClassificationCache;
+import com.buguagaoshu.community.component.ContentGuardService;
 import com.buguagaoshu.community.component.UserBatchLoader;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionDto;
@@ -13,6 +14,7 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.NotificationService;
 import com.buguagaoshu.community.service.QuestionContentService;
 import com.buguagaoshu.community.service.QuestionTagService;
+import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.SystemConfigService;
 import com.buguagaoshu.community.service.TagClassService;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,12 +23,15 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -56,10 +61,20 @@ class QuestionServiceImplTest {
         QuestionContentService questionContentService = mock(QuestionContentService.class);
         SystemConfigService systemConfigService = mock(SystemConfigService.class);
         QuestionTagService questionTagService = mock(QuestionTagService.class);
+        // 缓存直接执行回源逻辑，测试里等价于不缓存
+        SiteCacheService siteCache = mock(SiteCacheService.class);
+        when(siteCache.get(anyString(), anyLong(), any()))
+                .thenAnswer(invocation -> invocation.<Supplier<Long>>getArgument(2).get());
+        when(siteCache.getCount(anyString(), anyLong(), any()))
+                .thenAnswer(invocation -> invocation.<java.util.function.LongSupplier>getArgument(2).getAsLong());
         when(questionTagService.approvedTagsOfQuestions(any())).thenReturn(Map.of());
         when(systemConfigService.isReviewEnabled()).thenReturn(false);
+        ContentGuardService contentGuardService = mock(ContentGuardService.class);
+        when(contentGuardService.decideReview(anyLong(), any()))
+                .thenReturn(ContentGuardService.ForceReview.NONE);
         service = new QuestionServiceImpl(questionMapper, tagClassService, classificationCache,
-                notificationService, userBatchLoader, questionContentService, systemConfigService, questionTagService);
+                notificationService, userBatchLoader, questionContentService, systemConfigService, questionTagService,
+                siteCache, contentGuardService);
 
         question = new Question();
         question.setQuestionId(10);
@@ -171,5 +186,33 @@ class QuestionServiceImplTest {
     void invalidCursorRejected() {
         assertThrows(CustomizeException.class,
                 () -> service.getSomeQuestionDto("1", "15", null, 3, 0, null, "not-a-cursor"));
+    }
+
+    @Test
+    void loggedInSearchUsesViewerScope() {
+        Question hit = new Question();
+        hit.setQuestionId(7);
+        hit.setUserId(1);
+        when(questionMapper.fulltextSearchQuestionCount("java", 1, 7L, true)).thenReturn(1L);
+        when(questionMapper.fulltextSearchQuestion("java", 0, 10, 1, 7L, true))
+                .thenReturn(List.of(hit));
+        when(userBatchLoader.loadUsers(any(), anyBoolean())).thenReturn(Map.of());
+
+        PaginationDto<QuestionDto> result = service.searchQuestion("java", "1", "10", user(7));
+
+        // 登录用户的搜索必须带上 viewer 维度：私有话题内容按成员关系判定可见性
+        verify(questionMapper).fulltextSearchQuestion("java", 0, 10, 1, 7L, true);
+        assertEquals(1, result.getAllCount());
+        assertEquals(1, result.getData().size());
+    }
+
+    @Test
+    void anonymousSearchOnlyPublicTopics() {
+        when(questionMapper.fulltextSearchQuestionCount("java", 1, null, true)).thenReturn(0L);
+
+        PaginationDto<QuestionDto> result = service.searchQuestion("java", "1", "10", null);
+
+        verify(questionMapper).fulltextSearchQuestion("java", 0, 10, 1, null, true);
+        assertEquals(0, result.getAllCount());
     }
 }

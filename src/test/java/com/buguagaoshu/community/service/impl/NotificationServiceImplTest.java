@@ -8,6 +8,7 @@ import com.buguagaoshu.community.mapper.CommentMapper;
 import com.buguagaoshu.community.mapper.NotificationMapper;
 import com.buguagaoshu.community.mapper.QuestionMapper;
 import com.buguagaoshu.community.mapper.TagClassMapper;
+import com.buguagaoshu.community.mapper.UserMapper;
 import com.buguagaoshu.community.model.Comment;
 import com.buguagaoshu.community.model.Notification;
 import com.buguagaoshu.community.model.Question;
@@ -44,7 +45,7 @@ class NotificationServiceImplTest {
         tagClassMapper = mock(TagClassMapper.class);
         userBatchLoader = mock(UserBatchLoader.class);
         service = new NotificationServiceImpl(notificationMapper, questionMapper, commentMapper,
-                tagClassMapper, userBatchLoader);
+                tagClassMapper, userBatchLoader, mock(UserMapper.class));
     }
 
     @Test

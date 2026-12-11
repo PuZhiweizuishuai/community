@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.controller.api;
 
+import com.buguagaoshu.community.annotation.AdminOperation;
 import com.buguagaoshu.community.annotation.RequirePermission;
 import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.ResultDTO;
@@ -135,6 +136,7 @@ public class AdminRoleApiController {
 
     @PostMapping("/roles/permissions")
     @RequirePermission(PermissionCodes.ADMIN_ROLE)
+    @AdminOperation(value = "save_role_permissions", target = "role")
     public ResultDTO<Object> saveRolePermissions(@Valid @RequestBody RolePermissionRequest body) {
         rbacService.saveRolePermissions(body.roleId(), body.permissionIds());
         return ResultDTO.okOf();
@@ -150,6 +152,7 @@ public class AdminRoleApiController {
 
     @PostMapping("/users/roles")
     @RequirePermission(PermissionCodes.ADMIN_USER_ROLE)
+    @AdminOperation(value = "update_user_roles", target = "user")
     public ResultDTO<Object> saveUserRoles(@Valid @RequestBody UserRoleRequest body) {
         rbacService.saveUserRoles(body.userId(), body.roleIds());
         return ResultDTO.okOf();

@@ -1,14 +1,23 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { useMetaStore } from '@/stores/meta'
+import { applySeo } from '@/utils/seo'
+
+const DEFAULT_DESCRIPTION = '不挂高数是一个面向开发者的问答社区：提问题、写回答、聊技术，找到一起进步的人。'
 
 const routes = [
-  { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { title: '首页' } },
+  {
+    path: '/',
+    name: 'home',
+    component: () => import('@/views/HomeView.vue'),
+    meta: { title: '首页', description: DEFAULT_DESCRIPTION },
+  },
   {
     path: '/question/:id',
     name: 'question',
     component: () => import('@/views/QuestionView.vue'),
-    meta: { title: '问题详情' },
+    // 详情页在加载完成后会用问题标题与正文摘要覆盖这两项
+    meta: { title: '问题详情', description: DEFAULT_DESCRIPTION },
   },
   {
     path: '/publish',
@@ -29,9 +38,14 @@ const routes = [
     path: '/search/:keyword?',
     name: 'search',
     component: () => import('@/views/SearchView.vue'),
-    meta: { title: '搜索' },
+    meta: { title: '搜索', description: '在站内搜索问题与用户。' },
   },
-  { path: '/topics', name: 'topics', component: () => import('@/views/TopicsView.vue'), meta: { title: '话题' } },
+  {
+    path: '/topics',
+    name: 'topics',
+    component: () => import('@/views/TopicsView.vue'),
+    meta: { title: '话题', description: '按话题浏览社区讨论，每个话题就像一个小型的技术贴吧。' },
+  },
   {
     path: '/topics/create',
     name: 'topic-create',
@@ -42,7 +56,7 @@ const routes = [
     path: '/topics/:id',
     name: 'topic-detail',
     component: () => import('@/views/TopicDetailView.vue'),
-    meta: { title: '话题详情' },
+    meta: { title: '话题详情', description: '话题内的全部讨论与精华内容。' },
   },
   { path: '/users', name: 'user-list', component: () => import('@/views/UserListView.vue'), meta: { title: '用户' } },
   {
@@ -69,7 +83,12 @@ const routes = [
     component: () => import('@/views/SettingsView.vue'),
     meta: { title: '个人设置', requiresAuth: true },
   },
-  { path: '/about', name: 'about', component: () => import('@/views/AboutView.vue'), meta: { title: '关于' } },
+  {
+    path: '/about',
+    name: 'about',
+    component: () => import('@/views/AboutView.vue'),
+    meta: { title: '关于', description: '了解不挂高数社区：我们为什么做这个社区，以及社区规则。' },
+  },
   { path: '/chat', name: 'chat-rules', component: () => import('@/views/ChatRulesView.vue'), meta: { title: '聊天室' } },
   {
     path: '/chat/room',
@@ -181,6 +200,18 @@ const routes = [
     meta: { title: '编辑广告', adminArea: true, requiresAdmin: true, permission: 'admin:advertisement' },
   },
   {
+    path: '/admin/sensitive',
+    name: 'admin-sensitive',
+    component: () => import('@/views/admin/AdminSensitiveWordsView.vue'),
+    meta: { title: '内容安全', adminArea: true, requiresAdmin: true, permission: 'admin:system' },
+  },
+  {
+    path: '/admin/operations',
+    name: 'admin-operations',
+    component: () => import('@/views/admin/AdminOperationsView.vue'),
+    meta: { title: '操作审计', adminArea: true, requiresAdmin: true, permission: 'admin:access' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
@@ -234,7 +265,12 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title ? `${to.meta.title} · 不挂高数` : '不挂高数 · 社区'
+  // 每页独立的 description / OG / canonical：分享卡片与搜索结果不再复用全站同一句描述
+  applySeo({
+    title: to.meta.title,
+    description: to.meta.description,
+    path: to.path,
+  })
 })
 
 export default router

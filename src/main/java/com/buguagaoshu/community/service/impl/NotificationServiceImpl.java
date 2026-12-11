@@ -11,6 +11,7 @@ import com.buguagaoshu.community.mapper.CommentMapper;
 import com.buguagaoshu.community.mapper.NotificationMapper;
 import com.buguagaoshu.community.mapper.QuestionMapper;
 import com.buguagaoshu.community.mapper.TagClassMapper;
+import com.buguagaoshu.community.mapper.UserMapper;
 import com.buguagaoshu.community.model.Comment;
 import com.buguagaoshu.community.model.Notification;
 import com.buguagaoshu.community.model.Question;
@@ -25,10 +26,13 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +47,12 @@ public class NotificationServiceImpl implements NotificationService {
     private static final String ACTOR_SYSTEM = "system";
     private static final String ACTOR_SYSTEM_NAME = "系统";
 
+    /** @提及 解析：支持中英文、数字、下划线与连字符 */
+    private static final Pattern MENTION_PATTERN = Pattern.compile("@([\\p{L}\\p{N}_\\-]{2,20})");
+
+    /** 单条内容最多通知的被提及人数：防止刷屏式 @ 产生通知风暴 */
+    private static final int MAX_MENTION_NOTIFY = 5;
+
     private final NotificationMapper notificationMapper;
 
     private final QuestionMapper questionMapper;
@@ -53,16 +63,19 @@ public class NotificationServiceImpl implements NotificationService {
 
     private final UserBatchLoader userBatchLoader;
 
+    private final UserMapper userMapper;
+
     @Autowired
     public NotificationServiceImpl(NotificationMapper notificationMapper,
                                    QuestionMapper questionMapper, CommentMapper commentMapper,
                                    TagClassMapper tagClassMapper,
-                                   UserBatchLoader userBatchLoader) {
+                                   UserBatchLoader userBatchLoader, UserMapper userMapper) {
         this.notificationMapper = notificationMapper;
         this.questionMapper = questionMapper;
         this.commentMapper = commentMapper;
         this.tagClassMapper = tagClassMapper;
         this.userBatchLoader = userBatchLoader;
+        this.userMapper = userMapper;
     }
 
     @Override
@@ -263,6 +276,41 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setReceiver(receiver);
         notification.setCommentContent(content == null ? "" : content);
         notificationMapper.insertSelective(notification);
+    }
+
+    @Override
+    public void notifyMentions(long questionId, long commentId, long notifierId, String text) {
+        if (text == null || text.isEmpty() || notifierId <= 0) {
+            return;
+        }
+        Matcher matcher = MENTION_PATTERN.matcher(text);
+        Set<String> names = new LinkedHashSet<>();
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+            // 文本中 @ 再多也只解析有限数量，避免一次内容触发大量查询
+            if (names.size() >= MAX_MENTION_NOTIFY * 4) {
+                break;
+            }
+        }
+        if (names.isEmpty()) {
+            return;
+        }
+        List<User> users = userMapper.selectByUserNames(names);
+        if (users == null || users.isEmpty()) {
+            return;
+        }
+        String excerpt = NotificationTextUtil.shortText(text, 80);
+        int sent = 0;
+        for (User user : users) {
+            if (user.getId() == notifierId) {
+                continue;
+            }
+            createSystemNotification(user.getId(), notifierId, questionId, commentId,
+                    NotificationTypeEnum.MENTION.getType(), excerpt);
+            if (++sent >= MAX_MENTION_NOTIFY) {
+                break;
+            }
+        }
     }
 
     @Override

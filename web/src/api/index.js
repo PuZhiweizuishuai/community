@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 后端接口清单：视图层只调用这里的方法，不直接拼接 URL。
  * 所有方法最终都走统一 fetch 组件（./request.js）。
  */
@@ -54,8 +54,18 @@ export const questionApi = {
 export const commentApi = {
   create: (data) => api.post('/comment', data),
   twoLevel: (commentId, params) => api.get(`/twoLevelComment/${commentId}`, params),
+  // 作者限时编辑（后端限制创建后 5 分钟内）
+  edit: (commentId, content) =>
+    api.put(`/comment/${encodeURIComponent(commentId)}`, { content }),
   // 作者删除自己的评论（后端校验所有权）
   remove: (commentId) => api.delete(`/comment/${encodeURIComponent(commentId)}`),
+}
+
+// 用户拉黑：拉黑后双方内容与评论互相不可见
+export const userBlockApi = {
+  status: (userId) => api.get(`/users/${encodeURIComponent(userId)}/block`),
+  block: (userId) => api.post(`/users/${encodeURIComponent(userId)}/block`, {}),
+  unblock: (userId) => api.delete(`/users/${encodeURIComponent(userId)}/block`),
 }
 
 export const interactionApi = {
@@ -98,6 +108,8 @@ export const moderationApi = {
 
 export const messageApi = {
   list: (params) => api.get('/messages', params),
+  // 未读数轮询：每项都是未读数量，不返回消息内容
+  unread: (options) => api.get('/messages/unread', undefined, options),
   read: (id) => api.post(`/messages/${id}/read`, {}),
   readAll: () => api.post('/messages/read-all', {}),
 }
@@ -125,15 +137,16 @@ export const settingApi = {
 }
 
 export const adminApi = {
-  dashboard: (params) => api.get('/admin/dashboard', params),
-  users: (params) => api.get('/admin/users', params),
-  questions: (params) => api.get('/admin/questions', params),
+  // 列表接口统一接受 options，便于统一封装（useAdminList）透传 key/signal 做竞态取消
+  dashboard: (params, options) => api.get('/admin/dashboard', params, options),
+  users: (params, options) => api.get('/admin/users', params, options),
+  questions: (params, options) => api.get('/admin/questions', params, options),
   questionDetail: (id) => api.get(`/admin/questions/${encodeURIComponent(id)}`),
-  comments: (params) => api.get('/admin/comments', params),
+  comments: (params, options) => api.get('/admin/comments', params, options),
   commentDetail: (id) => api.get(`/admin/comments/${id}`),
   deleteComment: (id) => api.post(`/admin/comments/${id}/delete`, {}),
   recoverComment: (id) => api.post(`/admin/comments/${id}/recover`, {}),
-  reports: (params) => api.get('/admin/reports', params),
+  reports: (params, options) => api.get('/admin/reports', params, options),
   reportDetail: (id) => api.get(`/admin/reports/${id}`),
   handleReport: (id, data) => api.post(`/admin/reports/${id}/handle`, data),
   controller: () => api.get('/admin/controller'),
@@ -186,7 +199,7 @@ export const adminApi = {
   removeTopicModerator: (topicId, userId) =>
     api.post(`/admin/topics/${topicId}/moderators/remove`, { userId }),
   // 标签审核
-  tags: (params) => api.get('/admin/tags', params),
+  tags: (params, options) => api.get('/admin/tags', params, options),
   approveTag: (id) => api.post('/admin/tags/approve', { id }),
   rejectTag: (id, reason) => api.post('/admin/tags/reject', { id, reason }),
   renameTag: (id, name) => api.post('/admin/tags/rename', { id, name }),
@@ -196,8 +209,14 @@ export const adminApi = {
   systemConfig: () => api.get('/admin/config'),
   saveSystemConfig: (data) => api.post('/admin/config/save', data),
   testMail: (to) => api.post('/admin/config/test-mail', { to }),
+  // 内容安全：敏感词库（命中后内容转人工审核）
+  sensitiveWords: (params, options) => api.get('/admin/sensitive-words', params, options),
+  addSensitiveWord: (word) => api.post('/admin/sensitive-words', { word }),
+  deleteSensitiveWord: (id) => api.delete(`/admin/sensitive-words/${id}`),
+  // 管理操作审计日志（只读）
+  operations: (params, options) => api.get('/admin/operations', params, options),
   // 内容审核（问题 + 评论）
-  reviews: (params) => api.get('/admin/reviews', params),
+  reviews: (params, options) => api.get('/admin/reviews', params, options),
   reviewCount: () => api.get('/admin/reviews/count'),
   reviewDetail: (type, id) => api.get(`/admin/reviews/${type}/${id}`),
   approveReview: (type, id) => api.post('/admin/reviews/approve', { type, id }),

@@ -1,5 +1,9 @@
 # 本地一键起依赖：MySQL + Redis + MinIO（S3 兼容）
 # 应用本体可 mvn spring-boot:run，或 docker compose --profile app up 一起容器化
+#
+# 数据库初始化只保留一份事实来源：容器只创建空库，表结构与种子数据全部由
+# 应用启动时的 Flyway（src/main/resources/db/migration V1~Vn）执行，
+# 不再挂载 databases.sql / SQL_Upgrade 下的手写脚本，避免双轨漂移。
 services:
   mysql:
     image: mysql:8.4
@@ -10,9 +14,6 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./databases.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./SQL_Upgrade/001_performance_and_consistency.sql:/docker-entrypoint-initdb.d/02-upgrade-001.sql:ro
-      - ./SQL_Upgrade/002_unique_constraints.sql:/docker-entrypoint-initdb.d/03-upgrade-002.sql:ro
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
 
   redis:

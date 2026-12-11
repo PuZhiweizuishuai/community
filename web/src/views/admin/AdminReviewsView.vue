@@ -1,6 +1,5 @@
-<script setup>
+﻿<script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import {
   CheckCircle2,
   Eye,
@@ -16,26 +15,39 @@ import {
   XCircle,
 } from '@lucide/vue'
 import { adminApi, assetUrl } from '@/api'
+import { useAdminList } from '@/composables/useAdminList'
 import { useConfirmStore } from '@/stores/confirm'
 import { useToastStore } from '@/stores/toast'
 import { useMetaStore } from '@/stores/meta'
 import MarkdownView from '@/components/MarkdownView.vue'
 import Pagination from '@/components/Pagination.vue'
 
-const route = useRoute()
-const router = useRouter()
 const toast = useToastStore()
 const confirm = useConfirmStore()
 const meta = useMetaStore()
 
-const type = computed(() => route.query.type || 'question')
-const status = computed(() => String(route.query.status ?? '0'))
-const page = computed(() => route.query.page || '1')
-const keyword = ref(String(route.query.keyword || ''))
-
-const data = ref(null)
 const counts = ref({ question: 0, comment: 0, topic: 0, total: 0 })
-const loading = ref(false)
+
+const { data, filters, loading, applyFilters, goPage, reload } = useAdminList(
+  async (params, options) => {
+    // 列表与各类型待审数量一次取回，避免页面再发一轮统计请求
+    const [list, summary] = await Promise.all([adminApi.reviews(params, options), adminApi.reviewCount()])
+    counts.value = { question: 0, comment: 0, topic: 0, total: 0, ...(summary || {}) }
+    return list
+  },
+  {
+    filters: { type: 'question', status: '0', keyword: '' },
+    size: 20,
+    routeName: 'admin-reviews',
+  },
+)
+
+const keyword = ref(filters.keyword)
+// URL 变化（刷新 / 前进后退）时同步搜索框，保持输入与已生效筛选一致
+watch(() => filters.keyword, (value) => {
+  keyword.value = value
+})
+
 const busyId = ref(null)
 
 const detail = ref(null)
@@ -69,42 +81,14 @@ const visibilityLabel = (value) =>
 const topicTypeLabel = (value) =>
   meta.topicTypes.find((item) => Number(item.value) === Number(value))?.label || '未分类'
 const searchPlaceholder = computed(() => {
-  if (type.value === 'question') return '搜索问题标题'
-  if (type.value === 'comment') return '搜索评论内容'
+  if (filters.type === 'question') return '搜索问题标题'
+  if (filters.type === 'comment') return '搜索评论内容'
   return '搜索话题名称 / 简介'
 })
 const isTopicReject = computed(() => rejectTarget.value?.type === 'topic')
 
-async function load() {
-  loading.value = true
-  try {
-    const [list, summary] = await Promise.all([
-      adminApi.reviews({ type: type.value, status: status.value, keyword: keyword.value.trim(), page: page.value, size: 20 }),
-      adminApi.reviewCount(),
-    ])
-    data.value = list
-    counts.value = { question: 0, comment: 0, topic: 0, total: 0, ...(summary || {}) }
-  } finally {
-    loading.value = false
-  }
-}
-watch([type, status, page], load, { immediate: true })
-watch(
-  () => route.query.keyword,
-  (value) => {
-    keyword.value = String(value || '')
-    load()
-  },
-)
-
-function updateQuery(patch) {
-  const next = { ...route.query, page: 1, ...patch }
-  if (!next.keyword) delete next.keyword
-  router.push({ name: 'admin-reviews', query: next })
-}
-
 function submitSearch() {
-  updateQuery({ keyword: keyword.value.trim() || '' })
+  applyFilters({ keyword: keyword.value.trim() || '' })
 }
 
 async function openDetail(item) {
@@ -126,7 +110,7 @@ async function approve(item) {
     await adminApi.approveReview(item.type, item.id)
     toast.success('审核已通过')
     detail.value = null
-    await load()
+    await reload()
   } finally {
     busyId.value = null
   }
@@ -154,7 +138,7 @@ async function confirmReject() {
     toast.success('已驳回并通知作者')
     rejectTarget.value = null
     detail.value = null
-    await load()
+    await reload()
   } finally {
     rejecting.value = false
   }
@@ -176,7 +160,7 @@ async function confirmReject() {
             <p class="mt-0.5 text-sm ui-text-base">统一审核用户发布的问题、评论与新建话题，通过后才对其他用户可见；驳回时请填写原因</p>
           </div>
         </div>
-        <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="load">
+        <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="reload">
           <RefreshCw class="size-4" :class="loading ? 'animate-spin' : ''" />刷新
         </button>
       </div>
@@ -222,9 +206,9 @@ async function confirmReject() {
             v-for="tab in typeTabs"
             :key="tab.value"
             class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition"
-            :class="type === tab.value ? 'ui-bg shadow-sm ui-text-brand' : 'ui-text-base hover:ui-text-strong'"
+            :class="filters.type === tab.value ? 'ui-bg shadow-sm ui-text-brand' : 'ui-text-base hover:ui-text-strong'"
             type="button"
-            @click="updateQuery({ type: tab.value, keyword: '' })"
+            @click="applyFilters({ type: tab.value, keyword: '' })"
           >
             <component :is="tab.icon" class="size-4" />{{ tab.label }}
             <span v-if="counts[tab.value]" class="badge badge-warning badge-xs">{{ counts[tab.value] }}</span>
@@ -235,9 +219,9 @@ async function confirmReject() {
             v-for="tab in statusTabs"
             :key="tab.value"
             class="btn btn-xs"
-            :class="status === tab.value ? 'btn-primary' : 'btn-ghost'"
+            :class="filters.status === tab.value ? 'btn-primary' : 'btn-ghost'"
             type="button"
-            @click="updateQuery({ status: tab.value })"
+            @click="applyFilters({ status: tab.value })"
           >
             {{ tab.label }}
           </button>
@@ -256,9 +240,9 @@ async function confirmReject() {
           <thead>
             <tr>
               <th class="w-16">ID</th>
-              <th>{{ type === 'question' ? '问题标题' : type === 'comment' ? '评论内容' : '话题名称' }}</th>
+              <th>{{ filters.type === 'question' ? '问题标题' : filters.type === 'comment' ? '评论内容' : '话题名称' }}</th>
               <th class="w-36">作者</th>
-              <th class="w-44">{{ type === 'question' ? '分类 / 标签' : type === 'comment' ? '所属问题' : '分类 / 可见性' }}</th>
+              <th class="w-44">{{ filters.type === 'question' ? '分类 / 标签' : filters.type === 'comment' ? '所属问题' : '分类 / 可见性' }}</th>
               <th class="w-40">提交时间</th>
               <th class="w-24">状态</th>
               <th class="w-52 text-right">操作</th>
@@ -317,7 +301,7 @@ async function confirmReject() {
               <td colspan="7">
                 <div class="flex flex-col items-center py-12 text-center text-sm ui-text-muted">
                   <Inbox class="size-9 ui-text-muted" :stroke-width="1.5" />
-                  <p class="mt-2">{{ status === '0' ? '太棒了，当前没有待审核内容' : '没有符合条件的内容' }}</p>
+                  <p class="mt-2">{{ filters.status === '0' ? '太棒了，当前没有待审核内容' : '没有符合条件的内容' }}</p>
                 </div>
               </td>
             </tr>
@@ -328,7 +312,7 @@ async function confirmReject() {
         </table>
       </div>
       <div class="px-4 pb-2">
-        <Pagination :pagination="data" @change="updateQuery({ page: $event })" />
+        <Pagination :pagination="data" @change="goPage" />
       </div>
     </section>
 

@@ -1,8 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronDown, ChevronUp, Eye, FileText, Lock, MessageCircle, Minus, Plus, Send, ShieldCheck, Trash2, TriangleAlert, X } from '@lucide/vue'
-import { discoverApi, metaApi, questionApi } from '@/api'
+import { Eye, FileText, Info, Lock, MessageCircle, Minus, Send, ShieldCheck, Trash2, TriangleAlert, X } from '@lucide/vue'
+import { discoverApi, questionApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { useMetaStore } from '@/stores/meta'
 import { useToastStore } from '@/stores/toast'
@@ -10,6 +10,8 @@ import VditorEditor from '@/components/VditorEditor.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import Captcha from '@/components/Captcha.vue'
 import AdCarousel from '@/components/AdCarousel.vue'
+import TopicSelector from '@/components/publish/TopicSelector.vue'
+import TagSelector from '@/components/publish/TagSelector.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,23 +34,14 @@ const title = ref('')
 const classification = ref(0)
 const visibility = ref(0)
 const topicId = ref(0)
-const topicKeyword = ref('')
-const showTopicPanel = ref(false)
 const selectedTopic = ref(null)
-const topicOptions = ref([])
-const topicLoading = ref(false)
-let topicLoaded = false
-let topicRequestSeq = 0
-let topicSearchTimer = null
 const segments = ref([newSegment()])
 const tags = ref([])
-const tagInput = ref('')
 const captcha = ref('')
 const createTime = ref(0)
 const questionId = ref(-1)
 const submitting = ref(false)
 const captchaRef = ref(null)
-const showTagPanel = ref(false)
 const previewOpen = ref(false)
 
 const editorRefs = {}
@@ -83,39 +76,6 @@ async function loadTopicById(id) {
   }
 }
 
-/** 话题选择器按需加载：只取前 20 个，输入关键字后由后端过滤 */
-async function loadTopicOptions(keyword = '') {
-  const seq = ++topicRequestSeq
-  topicLoading.value = true
-  try {
-    const list = await metaApi.topicOptions({ keyword: keyword || undefined, limit: 20 })
-    if (seq === topicRequestSeq) {
-      topicOptions.value = Array.isArray(list) ? list : []
-      topicLoaded = true
-    }
-  } catch {
-    if (seq === topicRequestSeq) topicOptions.value = []
-  } finally {
-    if (seq === topicRequestSeq) topicLoading.value = false
-  }
-}
-
-function openTopicPanel() {
-  showTopicPanel.value = true
-  if (!topicLoaded) loadTopicOptions(topicKeyword.value)
-}
-
-function toggleTopicPanel() {
-  if (showTopicPanel.value) showTopicPanel.value = false
-  else openTopicPanel()
-}
-
-watch(topicKeyword, (keyword) => {
-  if (!showTopicPanel.value) return
-  clearTimeout(topicSearchTimer)
-  topicSearchTimer = setTimeout(() => loadTopicOptions(keyword), 300)
-})
-
 const checks = computed(() => {
   const list = [
     { label: '标题（≤ 50 字）', ok: title.value.trim().length > 0 && title.value.length <= 50 },
@@ -146,6 +106,8 @@ async function loadEdit() {
     questionId.value = -1
     createTime.value = 0
     await loadTopicById(topicId.value)
+    restoreDraft()
+    markBaseline()
     return
   }
   const data = await questionApi.edit(editId.value)
@@ -163,7 +125,134 @@ async function loadEdit() {
   await nextTick()
   segments.value.forEach((s) => editorRefs[s.key]?.setValue?.(s.content))
   await loadTopicById(topicId.value)
+  restoreDraft()
+  markBaseline()
 }
+
+// ---------------------------------------------------------------------------
+// 草稿自动保存：写长文时误关页面不再全丢
+// 按编辑对象分键存储（新建 / 编辑互不覆盖），发布成功后立即清除
+// ---------------------------------------------------------------------------
+const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000
+const draftKey = computed(() => (editId.value ? `draft:question:${editId.value}` : 'draft:question'))
+const draftNotice = ref('')
+let draftTimer = null
+/** 载入完成后的内容基线：与基线相同说明用户还没改过，不需要写草稿 */
+let draftBaseline = ''
+
+/** 参与比较的字段：savedAt 每次都变，不能进签名 */
+function draftSignature() {
+  return JSON.stringify({
+    title: title.value,
+    classification: classification.value,
+    visibility: visibility.value,
+    topicId: topicId.value,
+    selectedTopic: selectedTopic.value,
+    tags: [...tags.value],
+    segments: segments.value.map((s) => ({ type: s.type, content: s.content || '', password: s.password || '' })),
+  })
+}
+
+/** 载入（含草稿恢复）完成后记录基线 */
+function markBaseline() {
+  nextTick(() => {
+    draftBaseline = draftSignature()
+  })
+}
+
+function draftSnapshot() {
+  return {
+    title: title.value,
+    classification: classification.value,
+    visibility: visibility.value,
+    topicId: topicId.value,
+    selectedTopic: selectedTopic.value,
+    tags: [...tags.value],
+    segments: segments.value.map((s) => ({ type: s.type, content: s.content || '', password: s.password || '' })),
+    questionId: questionId.value,
+    createTime: createTime.value,
+    savedAt: Date.now(),
+  }
+}
+
+function hasDraftContent(data) {
+  if (!data) return false
+  if ((data.title || '').trim().length) return true
+  return (data.segments || []).some((s) => (s.content || '').trim().length > 0)
+}
+
+function writeDraft() {
+  // 与载入时一致说明用户还没改过：不写草稿，避免打开编辑页就弹出「已恢复草稿」
+  if (draftSignature() === draftBaseline) return
+  try {
+    const data = draftSnapshot()
+    if (!hasDraftContent(data)) {
+      localStorage.removeItem(draftKey.value)
+      return
+    }
+    localStorage.setItem(draftKey.value, JSON.stringify(data))
+  } catch {
+    // 隐私模式或存储已满：草稿能力降级，不影响发布
+  }
+}
+
+function scheduleDraftSave() {
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(writeDraft, 1000)
+}
+
+function clearDraft() {
+  clearTimeout(draftTimer)
+  try {
+    localStorage.removeItem(draftKey.value)
+  } catch {
+    // 忽略存储不可用
+  }
+  draftNotice.value = ''
+  // 丢弃草稿后把当前内容当作基线，避免 1 秒后又被重新写入
+  draftBaseline = draftSignature()
+}
+
+function restoreDraft() {
+  let raw
+  try {
+    raw = localStorage.getItem(draftKey.value)
+  } catch {
+    return
+  }
+  if (!raw) return
+  let data
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    clearDraft()
+    return
+  }
+  if (!hasDraftContent(data)) return
+  if (Date.now() - Number(data.savedAt || 0) > DRAFT_TTL) {
+    clearDraft()
+    return
+  }
+  title.value = data.title || ''
+  classification.value = Number(data.classification || 0)
+  visibility.value = Number(data.visibility || 0)
+  topicId.value = Number(data.topicId || 0)
+  selectedTopic.value = data.selectedTopic || null
+  tags.value = Array.isArray(data.tags) ? data.tags : []
+  if (Number(data.questionId) > 0) questionId.value = Number(data.questionId)
+  if (Number(data.createTime) > 0) createTime.value = Number(data.createTime)
+  const list = (data.segments || [])
+    .filter(Boolean)
+    .map((s) => ({ key: ++segmentSeq, type: Number(s.type || 0), content: s.content || '', password: s.password || '' }))
+  segments.value = list.length ? list : [newSegment()]
+  nextTick().then(() => {
+    segments.value.forEach((s) => editorRefs[s.key]?.setValue?.(s.content))
+  })
+  draftNotice.value = `已恢复 ${new Date(Number(data.savedAt) || Date.now()).toLocaleString()} 自动保存的草稿`
+}
+
+watch([title, classification, visibility, topicId, tags, segments], scheduleDraftSave, { deep: true })
+onBeforeUnmount(() => clearTimeout(draftTimer))
 watch(editId, loadEdit, { immediate: true })
 
 // 同一路由下从话题页再次进入（仅 query 变化）时同步预选话题
@@ -178,24 +267,11 @@ watch(() => route.query.topic, (topic) => {
 function chooseTopic(topic) {
   topicId.value = Number(topic.id)
   selectedTopic.value = { id: topic.id, title: topic.title }
-  topicKeyword.value = ''
-  showTopicPanel.value = false
 }
 
 function clearTopic() {
   topicId.value = 0
   selectedTopic.value = null
-}
-
-function addTag(tag) {
-  const clean = String(tag).trim()
-  if (!clean || tags.value.includes(clean)) return
-  if (tags.value.length >= 5) return toast.warning('最多只能添加 5 个标签')
-  tags.value.push(clean)
-  tagInput.value = ''
-}
-function removeTag(tag) {
-  tags.value = tags.value.filter((t) => t !== tag)
 }
 
 function addSegment() {
@@ -248,6 +324,7 @@ async function submit() {
     } else {
       toast.success(editId.value ? '修改成功' : '发布成功')
     }
+    clearDraft()
     router.push(`/question/${result.questionId || questionId.value}`)
   } catch {
     captcha.value = ''
@@ -272,6 +349,12 @@ async function submit() {
         <p class="mt-1 text-sm ui-text-base">清晰的标题、完整的背景与合适的标签，能让你更快得到高质量的回复。</p>
       </div>
       <button class="btn btn-ghost btn-sm" type="button" @click="previewOpen = true"><Eye class="size-4" />预览正文</button>
+    </div>
+
+    <div v-if="draftNotice" class="alert alert-info mb-3 items-center gap-2 py-2 text-sm">
+      <Info class="size-4 shrink-0" />
+      <span class="min-w-0 flex-1">{{ draftNotice }}</span>
+      <button class="btn btn-ghost btn-xs" type="button" @click="clearDraft">丢弃草稿</button>
     </div>
 
     <div v-if="!session.can('file:upload')" class="alert alert-warning mb-4 py-2 text-sm">
@@ -299,40 +382,12 @@ async function submit() {
           <div class="mt-5">
             <span class="mb-2 block text-xs font-medium ui-text-base">话题 <span class="text-rose-500">*</span></span>
             <p class="mb-2 text-xs ui-text-muted">每篇帖子只属于一个话题，类似贴吧的「吧」；发布后可在话题页浏览与关注。</p>
-            <div class="relative">
-              <div v-if="topicId" class="mb-2 flex items-center gap-2">
-                <span class="badge badge-primary badge-sm gap-1">
-                  {{ selectedTopic?.title || '已选择话题' }}
-                  <button type="button" class="inline-flex" aria-label="清除话题" @click="clearTopic"><X class="size-3" /></button>
-                </span>
-              </div>
-              <div class="join w-full">
-                <input
-                  v-model="topicKeyword"
-                  class="input input-bordered input-sm join-item min-w-0 flex-1 focus:outline-none"
-                  placeholder="搜索并选择话题"
-                  @focus="openTopicPanel"
-                />
-                <button class="btn btn-sm join-item" type="button" @click="toggleTopicPanel">
-                  <component :is="showTopicPanel ? ChevronUp : ChevronDown" class="size-4" />
-                </button>
-              </div>
-              <div v-if="showTopicPanel" class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border ui-border ui-bg p-1 shadow-lg">
-                <button
-                  v-for="topic in topicOptions"
-                  :key="topic.id"
-                  type="button"
-                  class="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-indigo-50 hover:text-indigo-600"
-                  @click="chooseTopic(topic)"
-                >
-                  <span>{{ topic.title }}</span>
-                  <Check v-if="Number(topic.id) === Number(topicId)" class="size-3.5" />
-                </button>
-                <p v-if="topicLoading" class="px-3 py-4 text-center text-xs ui-text-muted">加载中…</p>
-                <p v-else-if="!topicOptions.length" class="px-3 py-4 text-center text-xs ui-text-muted">没有匹配的话题</p>
-                <p v-else class="px-3 py-2 text-center text-[11px] ui-text-muted">仅显示前 20 个话题，输入关键字可继续搜索</p>
-              </div>
-            </div>
+            <TopicSelector
+              :topic-id="topicId"
+              :selected="selectedTopic"
+              @select="chooseTopic"
+              @clear="clearTopic"
+            />
           </div>
 
           <div class="mt-5">
@@ -455,55 +510,7 @@ async function submit() {
           </div>
 
           <div class="border-t ui-border pt-4">
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium ui-text-base">标签 <span class="text-rose-500">*</span></span>
-              <span class="text-xs ui-text-muted">{{ tags.length }} / 5</span>
-            </div>
-
-            <p class="mb-2 text-xs ui-text-muted">输入新标签会先进入待审核状态，管理员通过后才会公开显示。</p>
-
-            <div v-if="tags.length" class="mb-2 flex flex-wrap gap-1.5">
-              <span v-for="tag in tags" :key="tag" class="badge badge-primary badge-sm gap-1">
-                {{ tag }}
-                <button type="button" class="inline-flex" aria-label="移除标签" @click="removeTag(tag)"><X class="size-3" /></button>
-              </span>
-            </div>
-
-            <div class="join w-full">
-              <input
-                v-model="tagInput"
-                class="input input-bordered input-sm join-item min-w-0 flex-1 focus:outline-none"
-                placeholder="输入标签后回车"
-                @keydown.enter.prevent="addTag(tagInput)"
-              />
-              <button class="btn btn-sm join-item" type="button" @click="addTag(tagInput)"><Plus class="size-4" />添加</button>
-            </div>
-
-            <button
-              class="mt-2 flex w-full items-center justify-between rounded-lg border ui-border px-3 py-2 text-xs ui-text-base hover:border-indigo-300 hover:text-indigo-600"
-              type="button"
-              @click="showTagPanel = !showTagPanel"
-            >
-              从常用标签中选择
-              <component :is="showTagPanel ? ChevronUp : ChevronDown" class="size-4" />
-            </button>
-
-            <div v-if="showTagPanel" class="mt-2 max-h-56 space-y-2 overflow-y-auto rounded-lg ui-bg-soft p-3">
-              <div v-for="group in meta.tagCategories" :key="group.categoryName">
-                <p class="mb-1 text-xs font-medium ui-text-base">{{ group.categoryName }}</p>
-                <div class="flex flex-wrap gap-1">
-                  <button
-                    v-for="tag in group.tags"
-                    :key="tag"
-                    class="badge badge-xs cursor-pointer ui-border ui-bg ui-text-base hover:border-indigo-300 hover:text-indigo-600"
-                    type="button"
-                    @click="addTag(tag)"
-                  >
-                    {{ tag }}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <TagSelector v-model="tags" :max="5" />
           </div>
 
           <div class="mt-4 border-t ui-border pt-4">

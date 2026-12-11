@@ -63,6 +63,16 @@ public interface TagClassService {
     TagClass findById(long topicId);
 
     /**
+     * 后台新增 / 编辑话题：标题判重与写入在同一事务内完成，
+     * 并发下的重复标题由 topics.title 唯一键兜底。
+     *
+     * @param body    话题表单，id 为空或 &lt;= 0 表示新增
+     * @param adminId 操作管理员 ID（新增时记录创建人）
+     * @return 保存后的话题
+     */
+    TagClass saveByAdmin(TagClass body, long adminId);
+
+    /**
      * 只返回审核通过且启用的话题。
      */
     TagClass findApprovedById(long topicId);
