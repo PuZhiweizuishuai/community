@@ -66,6 +66,17 @@ public interface CommentMapper extends BaseMapper<Comment> {
     @Update("update comments set commentCount=commentCount+#{commentCount} where commentId=#{commentId}")
     int updateCommentCount(Comment comment);
 
+    /**
+     * 置顶 / 取消置顶：条件里带上 status=1，已被删除的评论不会因为并发操作被重新置顶。
+     */
+    @Update("update comments set isTop=#{isTop} where commentId=#{commentId} and status=1")
+    int updateTop(@Param("commentId") long commentId, @Param("isTop") int isTop);
+
+    /** 某条内容当前已置顶的一级评论数（服务层用来控制上限） */
+    @Select("select count(*) from comments where questionId=#{questionId} and type=1 "
+            + "and status=1 and isTop=1")
+    int countTopByQuestion(@Param("questionId") long questionId);
+
     /** 帖子下所有有效评论者（去重），删帖通知只需接收人 ID，不加载评论正文 */
     @Select("select distinct commentator from comments where questionId=#{questionId} and status=1 and reviewStatus=1")
     List<Long> selectDistinctCommentators(@Param("questionId") long questionId);

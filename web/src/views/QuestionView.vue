@@ -23,6 +23,7 @@ import Avatar from '@/components/Avatar.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import QuestionReviewBanner from '@/components/question/QuestionReviewBanner.vue'
 import QuestionComments from '@/components/question/QuestionComments.vue'
+import QuestionPoll from '@/components/question/QuestionPoll.vue'
 import QuestionSidePanel from '@/components/question/QuestionSidePanel.vue'
 import QuestionReportDialog from '@/components/question/QuestionReportDialog.vue'
 
@@ -46,6 +47,8 @@ const liked = ref(false)
 const followed = ref(false)
 const canEdit = ref(false)
 const loginRequired = ref(false)
+// 投票：随详情一起下发（结果不可见时票数已被服务端清零）
+const poll = ref(null)
 const reportTarget = ref(null)
 
 const id = computed(() => route.params.id)
@@ -80,6 +83,7 @@ async function loadQuestion() {
     liked.value = !!data.isQuestionClickLike
     followed.value = !!data.isFollowQuestion
     canEdit.value = !!data.canEdit
+    poll.value = data.poll || null
     // 详情页的分享卡片与搜索结果使用问题本身的标题与正文摘要
     applySeo({
       title: data.question?.title,
@@ -325,6 +329,8 @@ function onCommentCreated() {
             </div>
           </div>
 
+          <QuestionPoll v-if="poll" :poll="poll" @voted="(updated) => (poll = updated)" />
+
           <div v-if="questionTags.length" class="mb-4 flex flex-wrap gap-1.5">
             <RouterLink
               v-for="tag in questionTags"
@@ -388,6 +394,7 @@ function onCommentCreated() {
           :sort="sort"
           :page="page"
           :can-comment="canComment"
+          :author-id="Number(question.user?.id || 0)"
           :review-status="reviewStatus"
           @change-query="updateQuery"
           @comment-count-change="onCommentCountChange"

@@ -293,6 +293,74 @@ a.surface:hover,
 }
 
 /* ===========================================================================
+ * 投票选项：结果条铺底，选中态用品牌色描边
+ * =========================================================================== */
+
+.poll-option {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--soft-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-bg);
+  padding: 0.55rem 0.75rem;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+.poll-option:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+.poll-option--selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.poll-option--mine {
+  border-color: var(--brand);
+}
+.poll-option--static {
+  cursor: default;
+}
+
+/* 结果条：占宽即得票率，铺在文字下面 */
+.poll-option__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--brand-ring);
+  transition: width 0.35s ease;
+  pointer-events: none;
+}
+
+.poll-option__body {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 单选 / 多选的勾选圆圈：未选是空心，选中填品牌色 */
+.poll-option__control {
+  display: inline-flex;
+  height: 16px;
+  width: 16px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--soft-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-bg);
+  color: #ffffff;
+}
+.poll-option--selected .poll-option__control,
+.poll-option__control--mine {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+/* ===========================================================================
  * @提及：正文里的 @昵称 与输入联想浮层
  * =========================================================================== */
 

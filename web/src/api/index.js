@@ -43,6 +43,9 @@ export const questionApi = {
   relevant: (id) => api.get(`/questions/${encodeURIComponent(id)}/relevant`),
   edit: (id) => api.get(`/questions/${encodeURIComponent(id)}/edit`),
   save: (data) => api.post('/questions', data),
+  // 参与投票：登录后一人一票，投出后不可修改（后端校验截止时间与选项数）
+  votePoll: (questionId, optionIds) =>
+    api.post(`/questions/${encodeURIComponent(questionId)}/poll/vote`, { optionIds }),
   unlockContent: (id, data) => api.post(`/questions/${encodeURIComponent(id)}/content/unlock`, data),
   // 作者删除自己的问题（后端校验所有权）
   remove: (questionId) => api.delete(`/questions/${encodeURIComponent(questionId)}`),
@@ -59,6 +62,8 @@ export const commentApi = {
     api.put(`/comment/${encodeURIComponent(commentId)}`, { content }),
   // 作者删除自己的评论（后端校验所有权）
   remove: (commentId) => api.delete(`/comment/${encodeURIComponent(commentId)}`),
+  // 置顶 / 取消置顶一级评论（帖子作者或管理员，后端校验权限）
+  setTop: (commentId, top) => api.put(`/comment/${encodeURIComponent(commentId)}/top`, { top }),
 }
 
 // @提及：suggest 用于输入框联想（需登录），resolve 用于正文渲染（公开）

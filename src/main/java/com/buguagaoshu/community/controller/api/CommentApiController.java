@@ -6,6 +6,7 @@ import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.CommentCreateDto;
 import com.buguagaoshu.community.dto.CommentDto;
 import com.buguagaoshu.community.dto.CommentEditDto;
+import com.buguagaoshu.community.dto.CommentTopDto;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionAccessDto;
 import com.buguagaoshu.community.dto.ResultDTO;
@@ -155,6 +156,23 @@ public class CommentApiController {
         CommentDto edited = commentService.editOwnComment(commentId, body.getContent(), user);
         siteCache.invalidate(SiteCacheService.HOME);
         return okOf(edited);
+    }
+
+    /**
+     * 置顶 / 取消置顶一级评论。
+     *
+     * <p>权限：帖子作者本人，或拥有 {@code admin:comment} 权限的管理员。
+     * 放在用户侧路径下（而不是 /api/admin）是因为作者本人也需要用；
+     * 管理员身份在这里换算成 {@code moderator} 传给服务层，服务层只负责业务规则（一级评论、置顶上限）。
+     */
+    @PutMapping("/api/comment/{commentId}/top")
+    public ResultDTO<CommentDto> topComment(
+            @PathVariable("commentId") @Positive(message = "评论 ID 不合法") long commentId,
+            @Valid @RequestBody CommentTopDto body,
+            HttpServletRequest request) {
+        User user = AuthUtil.requireUser(request);
+        boolean moderator = AuthUtil.hasPermission(user, PermissionCodes.ADMIN_COMMENT);
+        return okOf(commentService.setTop(commentId, body.top(), user, moderator));
     }
 
     /**

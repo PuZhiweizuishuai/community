@@ -13,6 +13,7 @@ import com.buguagaoshu.community.model.Question;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.NotificationService;
 import com.buguagaoshu.community.service.QuestionContentService;
+import com.buguagaoshu.community.service.QuestionPollService;
 import com.buguagaoshu.community.service.QuestionTagService;
 import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.SystemConfigService;
@@ -74,7 +75,7 @@ class QuestionServiceImplTest {
                 .thenReturn(ContentGuardService.ForceReview.NONE);
         service = new QuestionServiceImpl(questionMapper, tagClassService, classificationCache,
                 notificationService, userBatchLoader, questionContentService, systemConfigService, questionTagService,
-                siteCache, contentGuardService);
+                siteCache, contentGuardService, mock(QuestionPollService.class));
 
         question = new Question();
         question.setQuestionId(10);

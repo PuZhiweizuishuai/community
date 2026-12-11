@@ -11,6 +11,8 @@ import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionContentCreateDTO;
 import com.buguagaoshu.community.dto.QuestionContentDto;
 import com.buguagaoshu.community.dto.QuestionAccessDto;
+import com.buguagaoshu.community.dto.QuestionPollDto;
+import com.buguagaoshu.community.dto.QuestionPollVoteDto;
 import com.buguagaoshu.community.dto.QuestionContentUnlockDTO;
 import com.buguagaoshu.community.dto.QuestionCreateDTO;
 import com.buguagaoshu.community.dto.QuestionDto;
@@ -32,6 +34,7 @@ import com.buguagaoshu.community.service.CommentService;
 import com.buguagaoshu.community.service.FollowQuestionService;
 import com.buguagaoshu.community.service.QuestionAccessService;
 import com.buguagaoshu.community.service.QuestionContentService;
+import com.buguagaoshu.community.service.QuestionPollService;
 import com.buguagaoshu.community.service.QuestionService;
 import com.buguagaoshu.community.service.QuestionTagService;
 import com.buguagaoshu.community.service.SiteCacheService;
@@ -79,6 +82,7 @@ public class QuestionApiController {
     private final TopicAccessService topicAccessService;
     private final ContentGuardService contentGuardService;
     private final UserBlockService userBlockService;
+    private final QuestionPollService questionPollService;
 
     public QuestionApiController(QuestionService questionService,
                                  QuestionContentService questionContentService,
@@ -93,7 +97,8 @@ public class QuestionApiController {
                                  QuestionAccessService questionAccessService,
                                  TopicAccessService topicAccessService,
                                  ContentGuardService contentGuardService,
-                                 UserBlockService userBlockService) {
+                                 UserBlockService userBlockService,
+                                 QuestionPollService questionPollService) {
         this.questionService = questionService;
         this.questionContentService = questionContentService;
         this.commentService = commentService;
@@ -108,6 +113,7 @@ public class QuestionApiController {
         this.topicAccessService = topicAccessService;
         this.contentGuardService = contentGuardService;
         this.userBlockService = userBlockService;
+        this.questionPollService = questionPollService;
     }
 
     /**
@@ -186,6 +192,11 @@ public class QuestionApiController {
                 : List.of());
         data.put("question", question);
         data.put("contents", contents);
+        // 投票跟着正文一起下发：结果不可见的投票，票数已在服务端清零
+        data.put("poll", access.canViewContent()
+                ? questionPollService.getForQuestion(question.getQuestionId(),
+                        user == null ? null : user.getId())
+                : null);
         data.put("loginRequired", access.loginRequired());
         data.put("isQuestionClickLike", liked);
         data.put("isFollowQuestion", followed);
@@ -280,7 +291,34 @@ public class QuestionApiController {
         data.put("contents", questionContentService.listByQuestionId(question.getQuestionId()));
         // 作者编辑时可见自己的待审核标签，避免保存后「标签消失」
         data.put("tags", questionTagService.tagsForDetail(question.getQuestionId(), user.getId(), true));
+        // 投票设置回填：已有人投票时前端只读展示
+        data.put("poll", questionPollService.getForQuestion(question.getQuestionId(), user.getId()));
         return ResultDTO.okOf(data);
+    }
+
+    /**
+     * 参与投票：必须登录，一人一票，投出后不可修改。
+     *
+     * <p>未登录直接 401（前端据此引导登录）；截止时间、选项数量、是否已投票都由服务层校验。
+     */
+    @PostMapping("/{questionId}/poll/vote")
+    public ResultDTO<QuestionPollDto> votePoll(@PathVariable("questionId") String questionId,
+                                               @Valid @RequestBody QuestionPollVoteDto body,
+                                               HttpServletRequest request) {
+        User user = AuthUtil.requireUser(request);
+        Question question = questionService.selectQuestionNotDtoById(questionId);
+        if (question == null) {
+            throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
+        }
+        // 未公开 / 受限内容的投票不允许参与，避免绕过审核与可见性设置
+        if (question.getReviewStatus() != ReviewStatusEnum.APPROVED.getStatus()) {
+            User admin = AuthUtil.currentAdmin(request);
+            if (admin == null && user.getId() != question.getUserId()) {
+                throw new CustomizeException(CustomizeErrorCode.CONTENT_UNDER_REVIEW);
+            }
+        }
+        requireQuestionContent(question, user, AuthUtil.currentAdmin(request));
+        return ResultDTO.okOf(questionPollService.vote(question.getQuestionId(), body.optionIds(), user.getId()));
     }
 
     /**
@@ -379,7 +417,7 @@ public class QuestionApiController {
         question.setVisibility(body.getVisibility() == null ? 0 : body.getVisibility());
         question.setCreateTime(body.getCreateTime() == null ? 0L : body.getCreateTime());
 
-        questionService.createQuestion(question, contents, body.getTagNames());
+        questionService.createQuestion(question, contents, body.getTagNames(), body.getPoll());
         // 发布/编辑后首页列表与热门数据即时失效
         siteCache.invalidate(SiteCacheService.HOME);
         siteCache.invalidate(SiteCacheService.META + "hots");

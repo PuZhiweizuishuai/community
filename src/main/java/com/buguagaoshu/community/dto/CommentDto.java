@@ -70,6 +70,9 @@ public class CommentDto {
      */
     private int edited;
 
+    /** 是否置顶：1 置顶，0 普通（前端据此展示置顶标记与「取消置顶」入口） */
+    private int isTop;
+
     private User user;
 
     private String targetName;

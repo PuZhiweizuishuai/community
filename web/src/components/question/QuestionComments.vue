@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChevronDown, ChevronUp, Flag, Reply, SquarePen, ThumbsUp, Trash2 } from '@lucide/vue'
+import { ChevronDown, ChevronUp, Flag, Pin, PinOff, Reply, SquarePen, ThumbsUp, Trash2 } from '@lucide/vue'
 import { commentApi, interactionApi, questionApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { useConfirmStore } from '@/stores/confirm'
@@ -27,6 +27,8 @@ const props = defineProps({
   sort: { type: String, default: '0' },
   page: { type: String, default: '1' },
   canComment: { type: Boolean, default: false },
+  /** 帖子作者的 userId：作者本人可以置顶/取消置顶自己帖子下的评论 */
+  authorId: { type: Number, default: 0 },
   reviewStatus: { type: Number, default: 1 },
 })
 
@@ -55,6 +57,8 @@ const commentEditor = ref(null)
 // 移动端评论框工具栏：窄屏每个按钮约 49px 宽，只保留输入最常用的操作
 const commentMobileToolbar = ['emoji', 'bold', 'italic', 'list', 'code', 'upload']
 const submitting = ref(false)
+// 正在提交置顶操作的评论 id，用来禁用按钮防连点
+const toppingId = ref(0)
 
 const comments = computed(() => commentPage.value?.data || [])
 
@@ -114,6 +118,30 @@ async function toggleTwoLevel(comment) {
     await loadTwoLevel(comment, 1)
   }
   expanded.value[rootId] = true
+}
+
+/**
+ * 谁可以置顶：帖子作者本人，或具备 admin:comment 权限的管理员。
+ * 只对一级评论开放——把某条二级回复置顶没有展示意义。
+ */
+function canTopComment(comment) {
+  if (Number(comment?.type) !== 1 || !session.loggedIn) return false
+  const isAuthor = props.authorId > 0 && Number(session.user?.id) === props.authorId
+  return isAuthor || session.canWrite('admin:comment')
+}
+
+async function toggleTop(comment) {
+  if (toppingId.value) return
+  const top = Number(comment.isTop) !== 1
+  toppingId.value = comment.commentId
+  try {
+    await commentApi.setTop(comment.commentId, top)
+    toast.success(top ? '已置顶，将排在最前面' : '已取消置顶')
+    // 置顶影响顺序，直接重新拉取当前页，避免本地排序与后端不一致
+    await loadComments()
+  } finally {
+    toppingId.value = 0
+  }
 }
 
 /** 只有评论作者本人可以删除自己的评论 */
@@ -339,6 +367,9 @@ watch(() => [props.questionId, props.page, props.sort], loadComments, { immediat
             >
               {{ comment.user?.userName }}
             </RouterLink>
+            <span v-if="Number(comment.isTop) === 1" class="badge badge-primary badge-xs gap-1">
+              <Pin class="size-2.5" />置顶
+            </span>
             <span v-if="comment.targetName" class="ui-text-muted">回复 @{{ comment.targetName }}</span>
             <span class="ui-text-muted">{{
               timeAgo(comment.modifiedTime || comment.createTime) || '刚刚'
@@ -413,6 +444,16 @@ watch(() => [props.questionId, props.page, props.sort], loadComments, { immediat
               @click="removeComment(comment)"
             >
               <Trash2 class="size-3.5" />删除
+            </button>
+            <button
+              v-if="canTopComment(comment)"
+              type="button"
+              class="flex items-center gap-1 transition-colors hover:text-indigo-600"
+              :disabled="toppingId === comment.commentId"
+              @click="toggleTop(comment)"
+            >
+              <component :is="Number(comment.isTop) === 1 ? PinOff : Pin" class="size-3.5" />
+              {{ Number(comment.isTop) === 1 ? '取消置顶' : '置顶' }}
             </button>
           </div>
 

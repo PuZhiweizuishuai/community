@@ -3,6 +3,7 @@ package com.buguagaoshu.community.service;
 import com.buguagaoshu.community.dto.AdminQuestionDetailDto;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionDto;
+import com.buguagaoshu.community.dto.QuestionPollCreateDto;
 import com.buguagaoshu.community.model.Question;
 import com.buguagaoshu.community.model.QuestionContent;
 import com.buguagaoshu.community.model.User;
@@ -22,7 +23,13 @@ public interface QuestionService {
      * @param tagNames 标签名称（≤5，新标签为待审核）
      * @return 结果
      * */
-    int createQuestion(Question question, List<QuestionContent> contents, List<String> tagNames);
+    int createQuestion(Question question, List<QuestionContent> contents, List<String> tagNames,
+                       QuestionPollCreateDto poll);
+
+    /** 不带投票的保存（旧调用方式保留） */
+    default int createQuestion(Question question, List<QuestionContent> contents, List<String> tagNames) {
+        return createQuestion(question, contents, tagNames, null);
+    }
 
     /**
      * @param page 页码

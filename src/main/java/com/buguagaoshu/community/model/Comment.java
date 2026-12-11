@@ -75,6 +75,12 @@ public class Comment {
     private int edited;
 
     /**
+     * 是否置顶：1 置顶，0 普通。只有一级评论可以被帖子作者 / 管理员置顶，
+     * 置顶评论固定排在评论列表最前面。
+     * */
+    private int isTop;
+
+    /**
      * 状态，删除 或 没删除
      * */
     private int status;

@@ -1,5 +1,5 @@
 <script setup>
-import { Eye, Inbox, Lock, MessageCircle, Pin, Sparkles, ThumbsUp } from '@lucide/vue'
+import { BarChart3, Eye, Inbox, Lock, MessageCircle, Pin, Sparkles, ThumbsUp } from '@lucide/vue'
 import Avatar from '@/components/Avatar.vue'
 import { splitTags, shortNumber, timeAgo } from '@/utils/format'
 import { useMetaStore } from '@/stores/meta'
@@ -71,6 +71,9 @@ const tagsOf = (item) => {
             </span>
             <span v-if="item.isEssence" class="inline-flex items-center gap-0.5 font-medium text-emerald-600">
               <Sparkles class="size-3" />精华
+            </span>
+            <span v-if="Number(item.pollId) > 0" class="inline-flex items-center gap-0.5 font-medium ui-text-brand">
+              <BarChart3 class="size-3" />投票
             </span>
             <span v-if="item.visibility === 1" class="inline-flex items-center gap-0.5">
               <Lock class="size-3" />登录可见

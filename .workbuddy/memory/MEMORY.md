@@ -31,6 +31,8 @@
 
 ## 业务模块
 
+- **投票帖（2026-12-11）**：V26 四张表，选票表 `question_poll_ballots(pollId,userId)` 唯一键保证一人一票；`voterCount`=参与人数、选项 `voteCount`=被选次数，百分比分母用参与人数。「投票后可见」必须服务端清零票数；有人投票后投票设置不可改。接口 `POST /api/questions/{id}/poll/vote`（需登录）。测试时验证码可直接从 Redis 读：`HGET spring:session:sessions:<base64解码SESSION> sessionAttr:captcha`。
+- **评论置顶（2026-12-11）**：`comments.isTop`（V25）；`PUT /api/comment/{id}/top` 放在用户侧路径，权限=帖子作者或 `admin:comment`；只允许一级评论、每条内容最多 3 条（`CommentService.MAX_TOP_COMMENTS`）。排序必须 `isTop desc` 打头，热门排序的候选集要 `isTop desc, createTime desc limit 500` 才能保住老置顶。
 - **用户标识统一走主键（2026-12-11）**：`/user/:id`、`/api/users/{id}` 与 `/api/users/{id}/block` 一律 `users.id`（bigint），不做兼容；账号 `userId` 只用于登录、邀请输入与 `@账号` 展示。链接取值按 DTO：`User.id`、`AdminCommentDto.authorId`、`ReviewItemDto.authorId`、`ContentReportDto.reporterId`、`TopicMemberDto/TopicModeratorDto.userId`（这两个 DTO 的 `userId` 是 bigint，账号叫 `userCode`）。通知 `notifierId` 已改 Long；聊天席位 key 也是主键字符串。
 - **用户标识统一走主键（2026-12-11）**：`/user/:id`、`/api/users/{id}` 与 `/api/users/{id}/block` 一律 `users.id`（bigint），不做兼容；账号 `userId` 只用于登录、邀请输入与 `@账号` 展示。链接取值按 DTO：`User.id`、`AdminCommentDto.authorId`、`ReviewItemDto.authorId`、`ContentReportDto.reporterId`、`TopicMemberDto/TopicModeratorDto.userId`（这两个 DTO 的 `userId` 是 bigint，账号叫 `userCode`）。通知 `notifierId` 已改 Long；聊天席位 key 也是主键字符串。
 - **@提及（2026-12-11）**：规则唯一来源 `util/MentionUtil`（`@昵称` 2~20 字，中英文/数字/下划线/连字符），前端 `utils/mentions.js` 镜像同一套。接口 `GET /api/mentions/suggest`（登录，昵称**前缀**匹配，前端只补写剩余部分）与 `GET /api/mentions/resolve`（**公开**，渲染用）。消息分栏按 `NotificationTypeEnum.Group`（REPLY 含 MENTION type 28），**不要再用 type 区间判断分类**。Vditor 插入用 `insertValue`；`Vditor.preview` 的 `after` 回调时正文可能还是空的（Lute 异步），补链要靠 MutationObserver。

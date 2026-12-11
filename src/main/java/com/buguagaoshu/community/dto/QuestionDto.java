@@ -32,6 +32,8 @@ public class QuestionDto {
     private long likeCount;
     private long followCount;
     private String tag;
+    /** 关联的投票 id，0 表示没有投票（列表里显示「投票」标记） */
+    private long pollId;
     /** 创建时间（毫秒时间戳，展示格式由前端决定） */
     private long createTime;
     /** 最后修改时间（毫秒时间戳，展示格式由前端决定） */

@@ -344,6 +344,44 @@ public class CommentServiceImpl implements CommentService {
         return toCommentDtos(List.of(comment)).get(0);
     }
 
+    /**
+     * 置顶 / 取消置顶一级评论。
+     *
+     * <p>权限只给两种人：帖子作者本人、具备 {@code admin:comment} 权限的管理员。
+     * 只允许一级评论（回复某条评论的二级回复置顶没有展示意义）。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CommentDto setTop(long commentId, boolean top, User operator, boolean moderator) {
+        Comment comment = commentMapper.selectOneById(commentId);
+        if (comment == null || comment.getStatus() != 1) {
+            throw new CustomizeException(CustomizeErrorCode.NOT_FOUND.getCode(), "评论不存在或已被删除");
+        }
+        if (comment.getType() != CommentTypeEnum.QUESTION.getType()) {
+            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR.getCode(), "只能置顶一级评论");
+        }
+        Question question = questionMapper.selectQuestionById(comment.getQuestionId(), 1);
+        if (question == null) {
+            throw new CustomizeException(CustomizeErrorCode.QUESTION_NOT_FOUND);
+        }
+        if (!moderator && question.getUserId() != operator.getId()) {
+            throw new CustomizeException(CustomizeErrorCode.FORBIDDEN);
+        }
+        // 状态没变化就别写库，避免无意义的 UPDATE 与前端抖动
+        if ((comment.getIsTop() == 1) == top) {
+            return toCommentDtos(List.of(comment)).get(0);
+        }
+        if (top && commentMapper.countTopByQuestion(comment.getQuestionId()) >= MAX_TOP_COMMENTS) {
+            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR.getCode(),
+                    "每条内容最多置顶 " + MAX_TOP_COMMENTS + " 条评论");
+        }
+        if (commentMapper.updateTop(commentId, top ? 1 : 0) != 1) {
+            throw new CustomizeException(CustomizeErrorCode.CONFLICT);
+        }
+        comment.setIsTop(top ? 1 : 0);
+        return toCommentDtos(List.of(comment)).get(0);
+    }
+
     /** 删除评论后回退计数：问题回复数始终回退，二级回复同时回退根评论的回复数 */
     private void adjustCommentCount(Comment comment, int delta) {
         Question questionUpdate = new Question();
@@ -428,14 +466,19 @@ public class CommentServiceImpl implements CommentService {
                 .and(COMMENT.REVIEW_STATUS.eq(ReviewStatusEnum.APPROVED.getStatus()));
     }
 
-    /** 一级评论列表查询：排序值相同的评论用时间与 ID 兜底，保证翻页结果稳定 */
+    /**
+     * 一级评论列表查询：置顶评论永远排最前，其余按所选排序，值相同时用时间与 ID 兜底。
+     * 置顶数量上限由 {@link #setTop} 控制（最多 3 条），不会把整页挤满。
+     */
     private QueryWrapper rootCommentQuery(long questionId, CommentSortTypeEnum sort) {
         QueryWrapper query = rootCommentCondition(questionId);
         switch (sort) {
-            case NEW -> query.orderBy(COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc());
-            case BEST_LIKE -> query.orderBy(COMMENT.LIKE_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
-            case BEST_COMMENT -> query.orderBy(COMMENT.COMMENT_COUNT.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
-            default -> query.orderBy(COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+            case NEW -> query.orderBy(COMMENT.IS_TOP.desc(), COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc());
+            case BEST_LIKE -> query.orderBy(COMMENT.IS_TOP.desc(), COMMENT.LIKE_COUNT.desc(),
+                    COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+            case BEST_COMMENT -> query.orderBy(COMMENT.IS_TOP.desc(), COMMENT.COMMENT_COUNT.desc(),
+                    COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
+            default -> query.orderBy(COMMENT.IS_TOP.desc(), COMMENT.CREATE_TIME.asc(), COMMENT.COMMENT_ID.asc());
         }
         return query;
     }
@@ -451,14 +494,17 @@ public class CommentServiceImpl implements CommentService {
      * 改为取最近 {@link #HOT_SORT_CANDIDATE_LIMIT} 条一级评论后内存排序，再按页截取。
      */
     private List<Comment> hotComments(long questionId, CommentSortTypeEnum sort, long[] param, Set<Long> hidden) {
+        // 候选集先按置顶再按时间截取：置顶评论条数很少（<=3），这样保证它们一定落在候选里，
+        // 不会因为「按点赞排序只取最近 500 条」而把一条很早的置顶评论挤掉
         List<Comment> candidates = new ArrayList<>(commentMapper.selectListByQuery(
                 excludeHidden(rootCommentCondition(questionId), hidden)
-                        .orderBy(COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc())
+                        .orderBy(COMMENT.IS_TOP.desc(), COMMENT.CREATE_TIME.desc(), COMMENT.COMMENT_ID.desc())
                         .limit(HOT_SORT_CANDIDATE_LIMIT)));
         Comparator<Comment> comparator = sort == CommentSortTypeEnum.BEST_LIKE
                 ? Comparator.comparingLong(Comment::getLikeCount).reversed()
                 : Comparator.comparingLong(Comment::getCommentCount).reversed();
-        candidates.sort(comparator
+        candidates.sort(Comparator.<Comment>comparingInt(Comment::getIsTop).reversed()
+                .thenComparing(comparator)
                 .thenComparingLong(Comment::getCreateTime)
                 .thenComparingLong(Comment::getCommentId));
         int from = (int) Math.min(param[0], candidates.size());

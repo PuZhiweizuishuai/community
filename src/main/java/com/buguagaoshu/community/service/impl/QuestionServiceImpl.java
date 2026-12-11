@@ -7,6 +7,7 @@ import com.buguagaoshu.community.constant.PermissionCodes;
 import com.buguagaoshu.community.dto.AdminQuestionDetailDto;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.QuestionDto;
+import com.buguagaoshu.community.dto.QuestionPollCreateDto;
 import com.buguagaoshu.community.enums.NotificationTypeEnum;
 import com.buguagaoshu.community.enums.QuestionSortType;
 import com.buguagaoshu.community.enums.ReviewStatusEnum;
@@ -20,6 +21,7 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.NotificationService;
 import com.buguagaoshu.community.service.QuestionContentService;
 import com.buguagaoshu.community.service.QuestionService;
+import com.buguagaoshu.community.service.QuestionPollService;
 import com.buguagaoshu.community.service.QuestionTagService;
 import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.SystemConfigService;
@@ -70,6 +72,8 @@ public class QuestionServiceImpl implements QuestionService {
 
     private final ContentGuardService contentGuardService;
 
+    private final QuestionPollService questionPollService;
+
     /** 列表 total 缓存时长：60 秒内的总数误差对分页无实际影响，但能省掉每页一次全量 COUNT */
     private static final long COUNT_CACHE_MILLIS = 60_000L;
 
@@ -81,7 +85,8 @@ public class QuestionServiceImpl implements QuestionService {
                                ClassificationCache classificationCache, NotificationService notificationService,
                                UserBatchLoader userBatchLoader, QuestionContentService questionContentService,
                                SystemConfigService systemConfigService, QuestionTagService questionTagService,
-                               SiteCacheService siteCache, ContentGuardService contentGuardService) {
+                               SiteCacheService siteCache, ContentGuardService contentGuardService,
+                               QuestionPollService questionPollService) {
         this.questionMapper = questionMapper;
         this.tagClassService = tagClassService;
         this.classificationCache = classificationCache;
@@ -92,6 +97,7 @@ public class QuestionServiceImpl implements QuestionService {
         this.questionTagService = questionTagService;
         this.siteCache = siteCache;
         this.contentGuardService = contentGuardService;
+        this.questionPollService = questionPollService;
     }
 
     /** 分页结果：分页参数必须是方法内局部状态，禁止写入单例字段（并发请求会互相踩踏） */
@@ -148,10 +154,12 @@ public class QuestionServiceImpl implements QuestionService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public int createQuestion(Question question, List<QuestionContent> contents, List<String> tagNames) {
-        // 机审转人审：命中敏感词或新用户首帖时，即使站点关闭审核也强制进入待审队列
+    public int createQuestion(Question question, List<QuestionContent> contents, List<String> tagNames,
+                              QuestionPollCreateDto pollDto) {
+        // 机审转人审：命中敏感词或新用户首帖时，即使站点关闭审核也强制进入待审队列。
+        // 投票选项同样参与敏感词扫描——选项也是公开展示的正文
         ContentGuardService.ForceReview forceReview = contentGuardService.decideReview(
-                question.getUserId(), questionText(question.getTitle(), contents));
+                question.getUserId(), questionText(question.getTitle(), contents, pollDto));
         boolean reviewRequired = systemConfigService.isReviewEnabled()
                 || forceReview != ContentGuardService.ForceReview.NONE;
         if (question.getQuestionId() == -1) {
@@ -162,6 +170,7 @@ public class QuestionServiceImpl implements QuestionService {
                     ? ReviewStatusEnum.PENDING.getStatus() : ReviewStatusEnum.APPROVED.getStatus());
             int rows = questionMapper.createQuestion(question);
             questionContentService.replaceContents(question.getQuestionId(), contents);
+            savePoll(question.getQuestionId(), pollDto);
             // 标签关联与审核状态解耦：新标签先建关联，审核通过后自动公开显示
             questionTagService.saveQuestionTags(question.getQuestionId(), tagNames, question.getUserId());
             if (reviewRequired) {
@@ -204,6 +213,7 @@ public class QuestionServiceImpl implements QuestionService {
 
             int rows = questionMapper.updateQuestion(question);
             questionContentService.replaceContents(question.getQuestionId(), contents);
+            savePoll(question.getQuestionId(), pollDto);
             questionTagService.saveQuestionTags(question.getQuestionId(), tagNames, question.getUserId());
             question.setReviewStatus(willBePublic
                     ? ReviewStatusEnum.APPROVED.getStatus() : ReviewStatusEnum.PENDING.getStatus());
@@ -221,6 +231,32 @@ public class QuestionServiceImpl implements QuestionService {
             }
             return rows;
         }
+    }
+
+    /**
+     * 保存投票设置并回写 questions.pollId。
+     * 已有投票记录时服务层返回 null（投票发布后不可改），此时保持原样。
+     */
+    private void savePoll(long questionId, QuestionPollCreateDto pollDto) {
+        Long pollId = questionPollService.saveForQuestion(questionId, pollDto);
+        if (pollId != null && pollId > 0) {
+            questionMapper.updatePollId(questionId, pollId);
+        }
+    }
+
+    /** 敏感词扫描文本：标题 + 全部正文段落（有投票时再加选项文案） */
+    private String questionText(String title, List<QuestionContent> contents, QuestionPollCreateDto pollDto) {
+        String text = questionText(title, contents);
+        if (pollDto == null || pollDto.getOptions() == null || pollDto.getOptions().isEmpty()) {
+            return text;
+        }
+        StringBuilder builder = new StringBuilder(text);
+        for (String option : pollDto.getOptions()) {
+            if (option != null && !option.isBlank()) {
+                builder.append('\n').append(option.trim());
+            }
+        }
+        return builder.toString();
     }
 
     /** 敏感词扫描文本：标题 + 全部正文段落 */

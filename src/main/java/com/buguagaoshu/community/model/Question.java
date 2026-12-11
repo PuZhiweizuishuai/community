@@ -28,6 +28,9 @@ public class Question {
     private long followCount;
     /** 冗余展示列：由 QuestionTagService 维护为所有「已通过」标签名，全文索引依赖该列 */
     private String tag;
+
+    /** 关联的投票 id，0 表示普通帖子（列表里据此标出「投票」） */
+    private long pollId;
     /** 话题内置顶 */
     private int isTop;
     /** 加精 */

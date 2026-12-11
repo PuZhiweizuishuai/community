@@ -92,4 +92,21 @@ public interface CommentService {
      * @return 编辑后的评论（含最新审核状态）
      */
     CommentDto editOwnComment(long commentId, String content, User user);
+
+    /**
+     * 置顶 / 取消置顶一条一级评论。
+     *
+     * <p>权限：帖子作者本人，或拥有 {@code admin:comment} 权限的管理员（{@code moderator=true}）。
+     * 每条内容最多置顶 {@link #MAX_TOP_COMMENTS} 条，防止整页都是置顶。
+     *
+     * @param commentId 评论 ID
+     * @param top       true 置顶，false 取消
+     * @param operator  当前登录用户
+     * @param moderator 调用方是否已确认具备管理员权限
+     * @return 更新后的评论
+     */
+    CommentDto setTop(long commentId, boolean top, User operator, boolean moderator);
+
+    /** 每条内容最多置顶的评论数 */
+    int MAX_TOP_COMMENTS = 3;
 }

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Eye, FileText, Info, Lock, MessageCircle, Minus, Send, ShieldCheck, Trash2, TriangleAlert, X } from '@lucide/vue'
+import { BarChart3, Eye, FileText, Info, Lock, MessageCircle, Minus, Plus, Send, ShieldCheck, Trash2, TriangleAlert, X } from '@lucide/vue'
 import { discoverApi, questionApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { useMetaStore } from '@/stores/meta'
@@ -76,6 +76,105 @@ async function loadTopicById(id) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 投票设置：单选 / 多选、最多可选、截止时间、结果可见性、选项列表
+// ---------------------------------------------------------------------------
+const pollEnabled = ref(false)
+const pollMode = ref(0) // 0 单选 1 多选
+const pollMax = ref(2)
+const pollUseDeadline = ref(false)
+const pollEndTime = ref('') // datetime-local 的原始值
+const pollResultVisibility = ref(0) // 0 直接可见 1 投票后可见
+const pollOptions = ref(['', ''])
+// 编辑已有人投过票的投票：设置锁定，只读展示
+const pollLocked = ref(false)
+const pollExisting = ref(null)
+
+const multiplePoll = computed(() => Number(pollMode.value) === 1)
+const filledPollOptions = computed(() => pollOptions.value.map((item) => item.trim()).filter(Boolean))
+
+function resetPoll() {
+  pollEnabled.value = false
+  pollMode.value = 0
+  pollMax.value = 2
+  pollUseDeadline.value = false
+  pollEndTime.value = ''
+  pollResultVisibility.value = 0
+  pollOptions.value = ['', '']
+  pollLocked.value = false
+  pollExisting.value = null
+}
+
+/** 毫秒时间戳 → datetime-local 需要的本地时间字符串 */
+function toLocalInput(ms) {
+  const d = new Date(Number(ms))
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function addPollOption() {
+  if (pollLocked.value) return
+  if (pollOptions.value.length >= 20) return toast.warning('投票最多 20 个选项')
+  pollOptions.value.push('')
+}
+
+function removePollOption(index) {
+  if (pollLocked.value) return
+  if (pollOptions.value.length <= 2) return toast.warning('投票至少需要 2 个选项')
+  pollOptions.value.splice(index, 1)
+}
+
+/** 校验并组装投票请求体；未启用或已锁定时返回 null */
+function buildPollPayload() {
+  if (!pollEnabled.value || pollLocked.value) return null
+  const options = filledPollOptions.value
+  if (options.length < 2) {
+    toast.warning('投票至少需要 2 个选项')
+    return false
+  }
+  if (new Set(options).size !== options.length) {
+    toast.warning('投票选项不能重复')
+    return false
+  }
+  if (options.some((item) => item.length > 100)) {
+    toast.warning('单个投票选项不能超过 100 个字符')
+    return false
+  }
+  let endTime = 0
+  if (pollUseDeadline.value) {
+    const time = pollEndTime.value ? new Date(pollEndTime.value).getTime() : 0
+    if (!time || Number.isNaN(time)) {
+      toast.warning('请选择投票截止时间')
+      return false
+    }
+    if (time <= Date.now()) {
+      toast.warning('截止时间必须晚于当前时间')
+      return false
+    }
+    endTime = time
+  }
+  let maxChoices = 1
+  if (multiplePoll.value) {
+    maxChoices = Number(pollMax.value || 0)
+    if (!Number.isInteger(maxChoices) || maxChoices < 1) {
+      toast.warning('最多可选数量至少为 1')
+      return false
+    }
+    if (maxChoices > options.length) {
+      toast.warning('最多可选数量不能超过选项数量')
+      return false
+    }
+  }
+  return {
+    selectionMode: multiplePoll.value ? 1 : 0,
+    maxChoices,
+    endTime,
+    resultVisibility: Number(pollResultVisibility.value),
+    options,
+  }
+}
+
 const checks = computed(() => {
   const list = [
     { label: '标题（≤ 50 字）', ok: title.value.trim().length > 0 && title.value.length <= 50 },
@@ -85,6 +184,12 @@ const checks = computed(() => {
   ]
   if (segments.value.some((s) => s.type === 1)) {
     list.push({ label: '阅读密码（密码可见段落）', ok: segments.value.filter((s) => s.type === 1).every((s) => (s.password || '').trim().length > 0) })
+  }
+  if (pollEnabled.value && !pollLocked.value) {
+    list.push({
+      label: '投票选项（2 ~ 20 个）',
+      ok: filledPollOptions.value.length >= 2 && new Set(filledPollOptions.value).size === filledPollOptions.value.length,
+    })
   }
   list.push(
     { label: '标签（1 ~ 5 个）', ok: tags.value.length > 0 },
@@ -105,6 +210,7 @@ async function loadEdit() {
     tags.value = []
     questionId.value = -1
     createTime.value = 0
+    resetPoll()
     await loadTopicById(topicId.value)
     restoreDraft()
     markBaseline()
@@ -120,6 +226,20 @@ async function loadEdit() {
   tags.value = (data.tags || []).map((t) => t.name)
   createTime.value = question.createTime || 0
   questionId.value = question.questionId
+  const existingPoll = data.poll || null
+  pollExisting.value = existingPoll
+  pollEnabled.value = !!existingPoll
+  pollLocked.value = !!existingPoll && !!existingPoll.hasVotes
+  if (existingPoll) {
+    pollMode.value = Number(existingPoll.selectionMode || 0)
+    pollMax.value = Number(existingPoll.maxChoices || 2)
+    pollUseDeadline.value = Number(existingPoll.endTime || 0) > 0
+    pollEndTime.value = existingPoll.endTime ? toLocalInput(existingPoll.endTime) : ''
+    pollResultVisibility.value = Number(existingPoll.resultVisibility || 0)
+    pollOptions.value = (existingPoll.options || []).map((option) => option.content)
+  } else {
+    resetPoll()
+  }
   const list = (data.contents || []).map((c) => ({ key: ++segmentSeq, type: c.type, content: c.content || '', password: c.password || '' }))
   segments.value = list.length ? list : [newSegment()]
   await nextTick()
@@ -302,6 +422,8 @@ async function submit() {
       contents.push({ type: segment.type, content })
     }
   }
+  const poll = buildPollPayload()
+  if (poll === false) return
   if (!tags.value.length) return toast.warning('请至少添加一个标签')
   if (!captcha.value.trim()) return toast.warning('请输入验证码')
 
@@ -313,6 +435,7 @@ async function submit() {
       visibility: Number(visibility.value),
       topicId: Number(topicId.value),
       contents,
+      poll,
       tagNames: tags.value,
       questionId: questionId.value,
       createTime: createTime.value,
@@ -487,6 +610,155 @@ async function submit() {
             <button class="btn btn-outline btn-sm w-full" type="button" :disabled="segments.length >= 3" @click="addSegment">
               <Plus class="size-4" />添加段落（最多 3 个）
             </button>
+          </div>
+        </section>
+
+        <!-- 投票： Optional，挂在正文之后 -->
+        <section class="surface overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b ui-border px-5 py-3">
+            <div>
+              <h2 class="section-title"><BarChart3 class="size-4" />投票</h2>
+              <p class="mt-0.5 text-xs ui-text-muted">
+                可选：在正文后面挂一个投票，参与者必须登录，一人一票、投出后不可修改
+              </p>
+            </div>
+            <label class="flex cursor-pointer items-center gap-2 text-sm" :class="pollLocked ? 'cursor-not-allowed opacity-60' : ''">
+              <input
+                v-model="pollEnabled"
+                type="checkbox"
+                class="toggle toggle-sm toggle-primary"
+                :disabled="pollLocked"
+              />
+              <span class="ui-text-base">{{ pollEnabled ? '已添加投票' : '添加投票' }}</span>
+            </label>
+          </div>
+
+          <div v-if="pollEnabled" class="space-y-4 p-4 sm:p-5">
+            <div
+              v-if="pollLocked"
+              class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+            >
+              <Info class="mt-0.5 size-4 shrink-0" />
+              已经有人参与投票，投票设置与选项都不能再修改（与主流社区一致）。如需调整请删除帖子后重新发布。
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p class="mb-1.5 text-xs font-medium ui-text-base">投票方式</p>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded-full border px-3 py-1 text-xs transition"
+                    :class="pollMode === 0
+                      ? 'border-indigo-500 ui-bg-brand font-medium ui-text-brand'
+                      : 'ui-border ui-text-base hover:border-indigo-300 hover:text-indigo-600'"
+                    :disabled="pollLocked"
+                    @click="pollMode = 0"
+                  >
+                    单选（只能选 1 项）
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-full border px-3 py-1 text-xs transition"
+                    :class="pollMode === 1
+                      ? 'border-indigo-500 ui-bg-brand font-medium ui-text-brand'
+                      : 'ui-border ui-text-base hover:border-indigo-300 hover:text-indigo-600'"
+                    :disabled="pollLocked"
+                    @click="pollMode = 1"
+                  >
+                    多选
+                  </button>
+                </div>
+                <p class="mt-1.5 text-xs ui-text-muted">所有投票都需要登录后参与，每位用户只能投一次。</p>
+              </div>
+
+              <div v-if="multiplePoll">
+                <p class="mb-1.5 text-xs font-medium ui-text-base">最多可选</p>
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model.number="pollMax"
+                    type="number"
+                    min="1"
+                    :max="Math.max(2, pollOptions.length)"
+                    class="input input-bordered input-sm w-24 focus:outline-none"
+                    :disabled="pollLocked"
+                  />
+                  <span class="text-xs ui-text-muted">项（不超过选项数量）</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p class="mb-1.5 text-xs font-medium ui-text-base">结果可见性</p>
+                <div class="space-y-1.5 text-sm">
+                  <label class="flex cursor-pointer items-center gap-2">
+                    <input v-model.number="pollResultVisibility" type="radio" :value="0" class="radio radio-sm" :disabled="pollLocked" />
+                    <span class="ui-text-base">直接可见结果</span>
+                  </label>
+                  <label class="flex cursor-pointer items-center gap-2">
+                    <input v-model.number="pollResultVisibility" type="radio" :value="1" class="radio radio-sm" :disabled="pollLocked" />
+                    <span class="ui-text-base">投票后才可见结果</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <p class="mb-1.5 text-xs font-medium ui-text-base">截止时间</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+                    <input v-model="pollUseDeadline" type="checkbox" class="checkbox checkbox-sm" :disabled="pollLocked" />
+                    <span class="ui-text-base">设置截止时间</span>
+                  </label>
+                  <input
+                    v-if="pollUseDeadline"
+                    v-model="pollEndTime"
+                    type="datetime-local"
+                    class="input input-bordered input-sm focus:outline-none"
+                    :min="toLocalInput(Date.now())"
+                    :disabled="pollLocked"
+                  />
+                </div>
+                <p class="mt-1.5 text-xs ui-text-muted">不设置则一直可以投票，截止后结果对所有人可见。</p>
+              </div>
+            </div>
+
+            <div>
+              <div class="mb-1.5 flex items-center justify-between">
+                <p class="text-xs font-medium ui-text-base">选项 <span class="text-rose-500">*</span></p>
+                <span class="text-xs ui-text-muted">{{ pollOptions.length }} / 20 个选项</span>
+              </div>
+              <div class="space-y-2">
+                <div v-for="(option, index) in pollOptions" :key="index" class="flex items-center gap-2">
+                  <span class="w-6 shrink-0 text-right text-xs ui-text-muted">{{ index + 1 }}</span>
+                  <input
+                    v-model="pollOptions[index]"
+                    type="text"
+                    maxlength="100"
+                    class="input input-bordered input-sm min-w-0 flex-1 focus:outline-none"
+                    :placeholder="`选项 ${index + 1}`"
+                    :disabled="pollLocked"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-rose-500"
+                    :disabled="pollLocked"
+                    @click="removePollOption(index)"
+                  >
+                    <X class="size-3.5" />
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline btn-xs mt-2"
+                :disabled="pollLocked || pollOptions.length >= 20"
+                @click="addPollOption"
+              >
+                <Plus class="size-3.5" />添加选项
+              </button>
+              <p class="mt-1.5 text-xs ui-text-muted">2 ~ 20 个选项，每个不超过 100 字，选项内容不能重复。</p>
+            </div>
           </div>
         </section>
       </div>

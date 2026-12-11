@@ -35,6 +35,9 @@ public class QuestionCreateDTO {
     @NotEmpty(message = "输入内容不能为空")
     @Size(max = 3, message = "最多只能添加 3 个内容段落")
     private List<QuestionContentCreateDTO> contents;
+    /** 投票设置（可选）：不传表示普通帖子；编辑时若已有人投票会被忽略 */
+    @Valid
+    private QuestionPollCreateDto poll;
     /** 标签名称（≤5）；新标签创建后为待审核，审核通过才公开显示 */
     @Size(max = 5, message = "最多只能添加 5 个标签")
     private List<String> tagNames;
