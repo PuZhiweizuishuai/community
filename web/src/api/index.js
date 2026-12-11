@@ -61,11 +61,17 @@ export const commentApi = {
   remove: (commentId) => api.delete(`/comment/${encodeURIComponent(commentId)}`),
 }
 
+// @提及：suggest 用于输入框联想（需登录），resolve 用于正文渲染（公开）
+export const mentionApi = {
+  suggest: (keyword) => api.get('/mentions/suggest', { keyword }, { silent: true }),
+  resolve: (names) => api.get('/mentions/resolve', { names: (names || []).join(',') }, { silent: true }),
+}
+
 // 用户拉黑：拉黑后双方内容与评论互相不可见
 export const userBlockApi = {
-  status: (userId) => api.get(`/users/${encodeURIComponent(userId)}/block`),
-  block: (userId) => api.post(`/users/${encodeURIComponent(userId)}/block`, {}),
-  unblock: (userId) => api.delete(`/users/${encodeURIComponent(userId)}/block`),
+  status: (id) => api.get(`/users/${id}/block`),
+  block: (id) => api.post(`/users/${id}/block`, {}),
+  unblock: (id) => api.delete(`/users/${id}/block`),
 }
 
 export const interactionApi = {
@@ -92,7 +98,8 @@ export const discoverApi = {
   updateTopicSettings: (id, data) => api.post(`/topics/${id}/settings`, data),
   search: (params) => api.get('/search', params),
   userList: (params) => api.get('/users', params),
-  userHome: (userId, params) => api.get(`/users/${encodeURIComponent(userId)}`, params),
+  // 个人主页按用户主键（bigint）加载，站内所有用户链接都指向 /user/{id}
+  userHome: (id, params) => api.get(`/users/${id}`, params),
 }
 
 // 话题吧务操作：置顶、加精、删帖、改标签

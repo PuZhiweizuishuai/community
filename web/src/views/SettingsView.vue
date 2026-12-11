@@ -247,7 +247,7 @@ async function onCropConfirm(dataUrl) {
         </li>
         <li class="my-2 border-t ui-border" />
         <li>
-          <RouterLink :to="`/user/${user.userId}`" class="flex items-center gap-1.5 text-sm ui-text-base"><ArrowLeft class="size-3.5" />查看我的主页</RouterLink>
+          <RouterLink :to="`/user/${user.id}`" class="flex items-center gap-1.5 text-sm ui-text-base"><ArrowLeft class="size-3.5" />查看我的主页</RouterLink>
         </li>
       </ul>
 

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Ban, Heart, Lock, MessageSquareText, ShieldOff, SquarePen, Star, Tags, Trophy, UserMinus, UserPlus, Users } from '@lucide/vue'
+import { Ban, Heart, Lock, MessageSquareText, ShieldOff, SquarePen, Star, Tags, Trophy, UserMinus, UserPlus, Users, UserX } from '@lucide/vue'
 import { discoverApi, interactionApi, assetUrl, userBlockApi } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -18,10 +18,12 @@ const session = useSessionStore()
 const toast = useToastStore()
 const meta = useMetaStore()
 
-const userId = computed(() => route.params.userId)
+const profileId = computed(() => route.params.id)
 const tab = computed(() => route.query.tab || 'posts')
 const page = computed(() => route.query.page || '1')
 const data = ref(null)
+// 主页按主键加载：id 不存在（或旧账号型链接）时给明确的空状态，而不是半张空页
+const notFound = ref(false)
 const followed = ref(false)
 const showDetail = ref(false)
 // 拉黑：双向屏蔽内容与评论，是社区标配的轻治理手段
@@ -36,12 +38,19 @@ const tabs = [
 ]
 
 async function load() {
-  data.value = await discoverApi.userHome(userId.value, { page: page.value, size: 15, tab: tab.value })
+  try {
+    data.value = await discoverApi.userHome(profileId.value, { page: page.value, size: 15, tab: tab.value })
+    notFound.value = false
+  } catch {
+    data.value = null
+    notFound.value = true
+    return
+  }
   followed.value = !!data.value.isFollowUser
   blocked.value = false
   if (session.loggedIn && !data.value.isSelf) {
     try {
-      const result = await userBlockApi.status(userId.value)
+      const result = await userBlockApi.status(profileId.value)
       blocked.value = !!result?.blocked
     } catch {
       // 拉黑状态获取失败不影响主页浏览
@@ -49,7 +58,7 @@ async function load() {
     }
   }
 }
-watch([userId, tab, page], load, { immediate: true })
+watch([profileId, tab, page], load, { immediate: true })
 
 async function toggleBlock() {
   if (!session.loggedIn) {
@@ -57,18 +66,18 @@ async function toggleBlock() {
     return router.push({ name: 'sign-in', query: { redirect: route.fullPath } })
   }
   if (blocked.value) {
-    await userBlockApi.unblock(userId.value)
+    await userBlockApi.unblock(profileId.value)
     blocked.value = false
     toast.success('已取消拉黑')
     return
   }
-  await userBlockApi.block(userId.value)
+  await userBlockApi.block(profileId.value)
   blocked.value = true
   toast.success('已拉黑，双方的内容与评论将互相不可见')
 }
 
 function go(patch) {
-  router.push({ name: 'user', params: { userId: userId.value }, query: { ...route.query, ...patch } })
+  router.push({ name: 'user', params: { id: profileId.value }, query: { ...route.query, ...patch } })
 }
 
 async function toggleFollow() {
@@ -100,6 +109,13 @@ meta.loadAds('userHome')
 
 <template>
   <div class="page-container">
+    <div v-if="notFound" class="surface empty-state">
+      <UserX class="size-10" />
+      <p>用户不存在或已被删除</p>
+      <p class="text-xs ui-text-muted">主页地址使用用户 ID，请从帖子里的头像或昵称进入</p>
+      <RouterLink to="/" class="btn btn-sm mt-1">返回首页</RouterLink>
+    </div>
+
     <div v-if="user" class="surface mb-5 overflow-hidden">
       <div class="h-32 bg-gradient-to-r from-indigo-500 to-violet-400 sm:h-40" :style="user.userTopPhotoUrl ? { backgroundImage: `url(${assetUrl(user.userTopPhotoUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"></div>
       <div class="flex flex-wrap items-end gap-4 px-5 pb-5 -mt-9">
@@ -162,7 +178,7 @@ meta.loadAds('userHome')
       </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(260px,1fr)]">
+    <div v-if="!notFound" class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(260px,1fr)]">
       <div class="min-w-0">
         <div class="surface mb-4 flex flex-wrap gap-1 overflow-x-auto p-2">
           <button
@@ -221,7 +237,7 @@ meta.loadAds('userHome')
         <template v-else>
           <div v-if="!items.length" class="surface empty-state">这里还空空如也</div>
           <div v-else class="grid gap-3 sm:grid-cols-2">
-            <RouterLink v-for="person in items" :key="person.userId" :to="`/user/${person.userId}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
+            <RouterLink v-for="person in items" :key="person.id" :to="`/user/${person.id}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
               <Avatar :src="person.headUrl" :name="person.userName" :size="40" />
               <div class="min-w-0">
                 <p class="font-medium ui-text-strong">{{ person.userName }}</p>
@@ -243,9 +259,9 @@ meta.loadAds('userHome')
             <div><p class="text-lg font-bold ui-text-brand">{{ user.fansCount }}</p><p class="text-xs ui-text-muted">粉丝</p></div>
           </div>
           <div class="mt-3 space-y-1 border-t ui-border pt-3 text-xs">
-            <RouterLink :to="{ name: 'user', params: { userId: user.userId }, query: { tab: 'questions' } }" class="link-muted flex items-center gap-1.5"><Star class="size-3.5" />关注的问题</RouterLink>
-            <RouterLink :to="{ name: 'user', params: { userId: user.userId }, query: { tab: 'topic' } }" class="link-muted flex items-center gap-1.5"><Tags class="size-3.5" />关注的话题</RouterLink>
-            <RouterLink :to="{ name: 'user', params: { userId: user.userId }, query: { tab: 'fans' } }" class="link-muted flex items-center gap-1.5"><Users class="size-3.5" />我的粉丝</RouterLink>
+            <RouterLink :to="{ name: 'user', params: { id: user.id }, query: { tab: 'questions' } }" class="link-muted flex items-center gap-1.5"><Star class="size-3.5" />关注的问题</RouterLink>
+            <RouterLink :to="{ name: 'user', params: { id: user.id }, query: { tab: 'topic' } }" class="link-muted flex items-center gap-1.5"><Tags class="size-3.5" />关注的话题</RouterLink>
+            <RouterLink :to="{ name: 'user', params: { id: user.id }, query: { tab: 'fans' } }" class="link-muted flex items-center gap-1.5"><Users class="size-3.5" />我的粉丝</RouterLink>
           </div>
         </section>
         <AdCarousel :items="ads" title="社区推广" />

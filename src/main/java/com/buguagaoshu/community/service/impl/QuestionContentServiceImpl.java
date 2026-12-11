@@ -18,9 +18,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import static com.buguagaoshu.community.model.table.CommentTableDef.COMMENT;
+import static com.buguagaoshu.community.model.table.QuestionContentTableDef.QUESTION_CONTENT;
 
 @Service
 public class QuestionContentServiceImpl implements QuestionContentService {
@@ -58,6 +60,16 @@ public class QuestionContentServiceImpl implements QuestionContentService {
     @Override
     public List<QuestionContent> listByQuestionId(long questionId) {
         return questionContentMapper.selectByQuestionId(questionId);
+    }
+
+    @Override
+    public List<QuestionContent> listByQuestionIds(Collection<Long> questionIds) {
+        if (questionIds == null || questionIds.isEmpty()) {
+            return List.of();
+        }
+        return questionContentMapper.selectListByQuery(QueryWrapper.create()
+                .where(QUESTION_CONTENT.QUESTION_ID.in(questionIds))
+                .orderBy(QUESTION_CONTENT.SORT.asc()));
     }
 
     @Override

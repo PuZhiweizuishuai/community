@@ -28,7 +28,7 @@ watch([page, () => route.query.class], load, { immediate: true })
         <section v-if="page === '1' && meta.hotUsers.length" class="surface mb-5 p-4">
           <h2 class="mb-3 flex items-center gap-1.5 text-base font-semibold ui-text-strong"><Flame class="size-4 text-orange-500" />活跃用户</h2>
           <div class="grid gap-3 sm:grid-cols-2">
-            <RouterLink v-for="user in meta.hotUsers.slice(0, 6)" :key="user.userId" :to="`/user/${user.userId}`" class="flex items-center gap-3 rounded-lg border ui-border p-3 hover:border-indigo-200">
+            <RouterLink v-for="user in meta.hotUsers.slice(0, 6)" :key="user.id" :to="`/user/${user.id}`" class="flex items-center gap-3 rounded-lg border ui-border p-3 hover:border-indigo-200">
               <Avatar :src="user.headUrl" :name="user.userName" :size="40" />
               <div class="min-w-0">
                 <p class="font-medium ui-text-strong">{{ user.userName }}</p>
@@ -40,7 +40,7 @@ watch([page, () => route.query.class], load, { immediate: true })
 
         <h2 class="mb-3 flex items-center gap-1.5 text-base font-semibold ui-text-strong"><UserRoundPlus class="size-4 ui-text-brand" />最新加入</h2>
         <div class="grid gap-3 sm:grid-cols-2">
-          <RouterLink v-for="user in data?.users?.data || []" :key="user.userId" :to="`/user/${user.userId}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
+          <RouterLink v-for="user in data?.users?.data || []" :key="user.id" :to="`/user/${user.id}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
             <Avatar :src="user.headUrl" :name="user.userName" :size="44" />
             <div class="min-w-0">
               <p class="font-medium ui-text-strong">{{ user.userName }}</p>

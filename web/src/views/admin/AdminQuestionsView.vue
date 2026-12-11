@@ -242,8 +242,8 @@ async function recover(item) {
               </td>
               <td>
                 <RouterLink
-                  v-if="item.user?.userId"
-                  :to="`/user/${item.user.userId}`"
+                  v-if="item.user?.id"
+                  :to="`/user/${item.user.id}`"
                   class="line-clamp-1 text-xs hover:text-indigo-600"
                 >
                   {{ item.user.userName || '未知用户' }}

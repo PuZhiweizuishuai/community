@@ -87,6 +87,16 @@ const searchPlaceholder = computed(() => {
 })
 const isTopicReject = computed(() => rejectTarget.value?.type === 'topic')
 
+/** 本页命中敏感词的条数：审核员可以先处理这些高风险内容 */
+const sensitiveCount = computed(
+  () => (data.value?.data || []).filter((item) => item.sensitiveWords?.length).length,
+)
+
+/** 命中词的完整列表：挂在图标与徽章的 title 上，鼠标悬停即可看全 */
+function sensitiveTitle(item) {
+  return `机审命中敏感词：${(item.sensitiveWords || []).join('、')}`
+}
+
 function submitSearch() {
   applyFilters({ keyword: keyword.value.trim() || '' })
 }
@@ -157,7 +167,7 @@ async function confirmReject() {
           </span>
           <div>
             <h1 class="text-lg font-bold ui-text-strong">内容审核</h1>
-            <p class="mt-0.5 text-sm ui-text-base">统一审核用户发布的问题、评论与新建话题，通过后才对其他用户可见；驳回时请填写原因</p>
+            <p class="mt-0.5 text-sm ui-text-base">统一审核用户发布的问题、评论与新建话题，通过后才对其他用户可见；命中敏感词的内容会高亮标注，建议优先核查</p>
           </div>
         </div>
         <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="reload">
@@ -226,6 +236,13 @@ async function confirmReject() {
             {{ tab.label }}
           </button>
         </div>
+        <span
+          v-if="sensitiveCount"
+          class="badge badge-warning gap-1"
+          :title="`本页有 ${sensitiveCount} 条内容命中敏感词，建议优先处理`"
+        >
+          <TriangleAlert class="size-3" />本页命中敏感词 {{ sensitiveCount }} 条
+        </span>
         <form class="join ml-auto" @submit.prevent="submitSearch">
           <input v-model="keyword" class="input input-bordered input-sm join-item w-44 sm:w-56" :placeholder="searchPlaceholder" />
           <button class="btn btn-sm btn-primary join-item" type="submit"><Search class="size-4" />搜索</button>
@@ -249,17 +266,49 @@ async function confirmReject() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in data?.data || []" :key="`${item.type}-${item.id}`" class="hover:bg-slate-50">
+            <tr
+              v-for="item in data?.data || []"
+              :key="`${item.type}-${item.id}`"
+              :class="
+                item.sensitiveWords?.length
+                  ? 'bg-warning/10 hover:bg-warning/15 [&>td:first-child]:shadow-[inset_3px_0_0_0_var(--color-warning)]'
+                  : 'hover:bg-base-200/60'
+              "
+            >
               <td class="text-xs ui-text-muted">{{ item.id }}</td>
               <td>
-                <p class="line-clamp-2 max-w-md text-sm font-medium ui-text-strong">{{ item.title || '（无内容）' }}</p>
-                <p v-if="item.type === 'topic'" class="mt-0.5 line-clamp-1 text-xs ui-text-muted">{{ item.description || '暂无话题简介' }}</p>
-                <p v-if="item.reviewReason" class="mt-0.5 line-clamp-1 text-xs text-rose-500">驳回原因：{{ item.reviewReason }}</p>
+                <div class="flex items-start gap-1.5">
+                  <TriangleAlert
+                    v-if="item.sensitiveWords?.length"
+                    class="mt-1 size-4 shrink-0 text-warning"
+                    :title="sensitiveTitle(item)"
+                  />
+                  <div class="min-w-0">
+                    <p class="line-clamp-2 max-w-md text-sm font-medium ui-text-strong">{{ item.title || '（无内容）' }}</p>
+                    <p v-if="item.type === 'topic'" class="mt-0.5 line-clamp-1 text-xs ui-text-muted">{{ item.description || '暂无话题简介' }}</p>
+                    <p v-if="item.reviewReason" class="mt-0.5 line-clamp-1 text-xs text-rose-500">驳回原因：{{ item.reviewReason }}</p>
+                  </div>
+                </div>
+                <p v-if="item.sensitiveWords?.length" class="mt-1 flex flex-wrap items-center gap-1">
+                  <span class="badge badge-warning badge-sm gap-1" :title="sensitiveTitle(item)">
+                    <TriangleAlert class="size-3" />命中敏感词
+                  </span>
+                  <span
+                    v-for="word in item.sensitiveWords.slice(0, 2)"
+                    :key="word"
+                    class="badge badge-outline badge-sm"
+                  >
+                    {{ word }}
+                  </span>
+                  <span v-if="item.sensitiveWords.length > 2" class="text-xs ui-text-muted">
+                    等 {{ item.sensitiveWords.length }} 个
+                  </span>
+                </p>
               </td>
               <td>
                 <RouterLink
                   v-if="item.authorUserId"
-                  :to="`/user/${item.authorUserId}`"
+                  :to="`/user/${item.authorId}`"
                   class="line-clamp-1 text-xs hover:text-indigo-600"
                 >
                   {{ item.authorName || '未知用户' }}
@@ -335,6 +384,21 @@ async function confirmReject() {
           <button class="btn btn-ghost btn-circle btn-sm" type="button" aria-label="关闭" @click="detail = null"><X class="size-4" /></button>
         </div>
 
+        <div
+          v-if="detail.item.sensitiveWords?.length"
+          class="mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3"
+        >
+          <p class="flex items-center gap-1.5 text-sm font-semibold ui-text-strong">
+            <TriangleAlert class="size-4 text-warning" />机审命中敏感词，请重点核查后再决定
+          </p>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <span v-for="word in detail.item.sensitiveWords" :key="word" class="badge badge-warning badge-sm">{{ word }}</span>
+          </div>
+          <p class="mt-2 text-xs leading-relaxed ui-text-base">
+            命中词可能出现在标题、正文或简介中，也可能只是语境里的正常用词——请对照原文判断是否违规。
+          </p>
+        </div>
+
         <div v-if="detailLoading" class="py-10 text-center text-sm ui-text-muted">加载中…</div>
         <div v-else class="mt-4 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
           <template v-if="detail.item.type === 'topic'">
@@ -374,8 +438,25 @@ async function confirmReject() {
                 <span>{{ detail.item.tag }}</span>
               </div>
             </div>
-            <div v-for="(segment, index) in detail.contents || []" :key="segment.contentId || index" class="rounded-xl border ui-border p-4">
-              <p class="mb-2 text-xs ui-text-muted">段落 {{ index + 1 }} · {{ ['普通文本', '密码可见', '回复可见'][segment.type] || '内容' }}</p>
+            <div
+              v-for="(segment, index) in detail.contents || []"
+              :key="segment.contentId || index"
+              class="rounded-xl border p-4"
+              :class="segment.sensitiveWords?.length ? 'border-warning/50 bg-warning/10' : 'ui-border'"
+            >
+              <p class="mb-2 flex flex-wrap items-center gap-1.5 text-xs ui-text-muted">
+                <span>段落 {{ index + 1 }} · {{ ['普通文本', '密码可见', '回复可见'][segment.type] || '内容' }}</span>
+                <template v-if="segment.sensitiveWords?.length">
+                  <TriangleAlert class="size-3.5 text-warning" />
+                  <span
+                    v-for="word in segment.sensitiveWords"
+                    :key="word"
+                    class="badge badge-warning badge-xs"
+                  >
+                    {{ word }}
+                  </span>
+                </template>
+              </p>
               <MarkdownView :content="segment.content || ''" />
             </div>
             <p v-if="!(detail.contents || []).length" class="rounded-xl border border-dashed ui-border p-6 text-center text-sm ui-text-muted">没有正文内容</p>

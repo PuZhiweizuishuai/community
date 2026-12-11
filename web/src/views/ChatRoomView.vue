@@ -42,7 +42,7 @@ let client = null
 // 每个窗口一个令牌：服务端把「重复登录」提示原样带回，只有被拒绝的窗口会处理
 const clientToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-const selfId = computed(() => String(session.user?.userId ?? ''))
+const selfId = computed(() => String(session.user?.id ?? ''))
 const selfName = computed(() => session.user?.userName ?? '')
 
 const statusText = computed(() => {
@@ -233,7 +233,7 @@ connect()
           </RouterLink>
           <ThemeToggle />
           <RouterLink
-            :to="`/user/${session.user?.userId}`"
+            :to="`/user/${session.user?.id}`"
             class="ml-1 flex items-center gap-2 rounded-full p-0.5 transition hover:opacity-80"
             :title="selfName"
           >

@@ -292,6 +292,70 @@ a.surface:hover,
   color: var(--text-muted);
 }
 
+/* ===========================================================================
+ * @提及：正文里的 @昵称 与输入联想浮层
+ * =========================================================================== */
+
+/* 正文中的 @昵称：品牌浅底小胶囊，点开是对方主页 */
+.markdown-body a.mention,
+.vditor-reset a.mention {
+  display: inline;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  padding: 0 0.16em;
+  font-weight: 500;
+  text-decoration: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.markdown-body a.mention:hover,
+.vditor-reset a.mention:hover {
+  background: var(--brand-ring);
+  color: var(--brand-strong);
+}
+
+/* 联想浮层：fixed 跟随光标，层级要高于 daisyUI 弹窗的 999 */
+.mention-panel {
+  position: fixed;
+  z-index: 1100;
+  width: 268px;
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-bg);
+  box-shadow: var(--shadow-3);
+}
+.mention-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--soft-border);
+  padding: 0.4rem 0.7rem;
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+.mention-panel__list {
+  max-height: 264px;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+.mention-panel__item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.5rem;
+  transition: background-color 0.15s ease;
+}
+.mention-panel__item:hover,
+.mention-panel__item--active {
+  background: var(--soft-bg);
+}
+
 .link-muted {
   color: var(--text-muted);
   transition: color 0.15s ease;

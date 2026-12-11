@@ -328,13 +328,13 @@ watch(() => [props.questionId, props.page, props.sort], loadComments, { immediat
       class="border-t ui-border py-4 first:border-t-0"
     >
       <div class="flex items-start gap-3">
-        <RouterLink :to="`/user/${comment.user?.userId}`">
+        <RouterLink :to="`/user/${comment.user?.id}`">
           <Avatar :src="comment.user?.headUrl" :name="comment.user?.userName" :size="34" />
         </RouterLink>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <RouterLink
-              :to="`/user/${comment.user?.userId}`"
+              :to="`/user/${comment.user?.id}`"
               class="font-medium ui-text-strong hover:text-indigo-600"
             >
               {{ comment.user?.userName }}

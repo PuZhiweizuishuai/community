@@ -194,9 +194,90 @@ public class UserServiceImpl implements UserService {
         return paginationDto;
     }
 
+    @Override
+    public PaginationDto<User> getAdminUserList(String keyword, String status, String power,
+                                                String roleCode, String sort, String page, String size) {
+        // 关键字复用统一清洗（转义 % _ \），避免 LIKE 通配符被注入
+        String search = StringUtil.sanitizeSearchKeyword(keyword);
+        String banStatus = normalizeStatus(status);
+        String powerFilter = normalizePower(power);
+        String role = roleCode == null ? null : roleCode.trim();
+        if (role != null && role.isEmpty()) {
+            role = null;
+        }
+        String order = sort == null ? "new" : sort.trim();
+
+        long now = System.currentTimeMillis();
+        long total = userMapper.selectCountByQuery(adminUserCondition(search, banStatus, powerFilter, role, now));
+        long[] param = NumberUtils.getPageAndSize(page, size, total);
+
+        QueryWrapper query = adminUserCondition(search, banStatus, powerFilter, role, now);
+        switch (order) {
+            case "old" -> query.orderBy(USER.CREATION_TIME.asc(), USER.ID.asc());
+            case "active" -> query.orderBy(USER.LAST_TIME.desc(), USER.ID.desc());
+            default -> query.orderBy(USER.ID.desc());
+        }
+        List<User> userList = userMapper.selectListByQuery(query.limit(param[0], param[1]));
+        fillPower(userList);
+
+        PaginationDto<User> paginationDto = new PaginationDto<>();
+        paginationDto.setData(userList);
+        paginationDto.setPagination(param[2], param[3], param[1]);
+        paginationDto.setAllCount(total);
+        return paginationDto;
+    }
+
+    /**
+     * 后台用户列表查询条件。
+     *
+     * <p>封禁状态、等级、角色都存放在旁表（users 只有封禁冗余列），
+     * 统一用 EXISTS 子查询过滤：避免 JOIN 产生重复行，也省掉 DISTINCT 去重。
+     */
+    private QueryWrapper adminUserCondition(String keyword, String status, String power,
+                                            String roleCode, long now) {
+        QueryWrapper query = QueryWrapper.create();
+        if (keyword != null) {
+            // 三个字段的 OR 必须包在括号里，否则会被外层 AND 条件绕过
+            String like = "%" + keyword + "%";
+            query.and("(userName LIKE ? OR userId LIKE ? OR email LIKE ?)", like, like, like);
+        }
+        switch (status) {
+            // 临时封禁到期后不再算封禁，与 UserBanService.isBanned 的判定保持一致
+            case "normal" -> query.and("(banType = 0 OR (banType = 1 AND banEndTime <= ?))", now);
+            case "banned" -> query.and("(banType = 2 OR (banType = 1 AND banEndTime > ?))", now);
+            case "temporary" -> query.and("banType = 1 AND banEndTime > ?", now);
+            case "permanent" -> query.and("banType = 2");
+            default -> {
+            }
+        }
+        if ("2".equals(power)) {
+            query.and("exists (select 1 from user_permissions p where p.id = users.id and p.power = 2)");
+        } else if ("1".equals(power)) {
+            // 没有 user_permissions 记录的用户按普通用户处理
+            query.and("not exists (select 1 from user_permissions p where p.id = users.id and p.power = 2)");
+        }
+        if (roleCode != null) {
+            query.and("exists (select 1 from sys_user_roles sur join sys_roles sr on sr.id = sur.roleId "
+                    + "where sur.userId = users.id and sr.code = ?)", roleCode);
+        }
+        return query;
+    }
+
+    private String normalizeStatus(String status) {
+        String value = status == null ? "" : status.trim();
+        return switch (value) {
+            case "normal", "temporary", "permanent", "banned" -> value;
+            default -> "all";
+        };
+    }
+
+    private String normalizePower(String power) {
+        String value = power == null ? "" : power.trim();
+        return "1".equals(value) || "2".equals(value) ? value : "all";
+    }
+
     /** 批量装配权限、角色并剥离密码，替代逐用户查询 */
-    private void fillPower(List<User> userList) {
-        if (userList.isEmpty()) {
+    private void fillPower(List<User> userList) {        if (userList.isEmpty()) {
             return;
         }
         Map<Long, UserPermission> permissionMap = userPermissionMapper

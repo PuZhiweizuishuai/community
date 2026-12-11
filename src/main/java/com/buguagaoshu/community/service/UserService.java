@@ -121,6 +121,18 @@ public interface UserService {
 
     PaginationDto<User> getUserList(String page, String size);
 
+    /**
+     * 后台用户列表：支持关键字、封禁状态、用户等级、角色与排序筛选。
+     *
+     * @param keyword  用户名 / 账号 / 邮箱，为空表示不筛选
+     * @param status   all 全部、normal 正常、temporary 临时封禁生效中、permanent 永久封禁、banned 全部封禁
+     * @param power    all 全部、1 普通用户、2 VIP
+     * @param roleCode 角色编码，为空表示不按角色筛选
+     * @param sort     new 最新注册（默认）、old 最早注册、active 最近登录
+     */
+    PaginationDto<User> getAdminUserList(String keyword, String status, String power,
+                                         String roleCode, String sort, String page, String size);
+
 
     long getAlluserCount();
 

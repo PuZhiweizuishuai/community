@@ -18,7 +18,8 @@ public class NotificationDTO {
 
     private long receiver;
 
-    private String notifierId;
+    /** 发起人用户主键，前端拼 /user/{notifierId} */
+    private Long notifierId;
 
     private String notifierName;
 

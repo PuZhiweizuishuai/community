@@ -148,7 +148,7 @@ function visibilityLabel(visibility) {
         <template v-else>
           <div v-if="!users.length" class="surface empty-state">没有找到相关用户</div>
           <div v-else class="grid gap-3 sm:grid-cols-2">
-            <RouterLink v-for="user in users" :key="user.userId" :to="`/user/${user.userId}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
+            <RouterLink v-for="user in users" :key="user.id" :to="`/user/${user.id}`" class="surface flex items-center gap-3 p-4 hover:border-indigo-200">
               <Avatar :src="user.headUrl" :name="user.userName" :size="44" />
               <div class="min-w-0">
                 <p class="font-medium ui-text-strong">{{ user.userName }}</p>

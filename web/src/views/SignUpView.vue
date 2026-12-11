@@ -141,7 +141,7 @@ async function register() {
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="form-control">
           <span class="label-text mb-1 text-sm font-medium ui-text-strong">账号 ID</span>
-          <input v-model="form.userId" class="input input-bordered w-full" placeholder="用于个人主页地址" autocomplete="username" @blur="checkUserId" />
+          <input v-model="form.userId" class="input input-bordered w-full" placeholder="用于登录，注册后不可修改" autocomplete="username" @blur="checkUserId" />
           <span v-if="userIdTip" class="label-text-alt mt-1 text-rose-500">{{ userIdTip }}</span>
         </label>
         <label class="form-control">

@@ -532,7 +532,7 @@ public class CommentServiceImpl implements CommentService {
                 User targetUser = targetComment == null ? null : userMap.get(targetComment.getCommentator());
                 if (targetUser != null) {
                     commentDto.setTargetName(targetUser.getUserName());
-                    commentDto.setTargetUrl("/user/" + targetUser.getUserId());
+                    commentDto.setTargetUrl("/user/" + targetUser.getId());
                 }
             }
             return commentDto;

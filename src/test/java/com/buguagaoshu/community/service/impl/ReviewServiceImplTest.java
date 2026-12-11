@@ -1,6 +1,8 @@
 package com.buguagaoshu.community.service.impl;
 
 import com.buguagaoshu.community.component.UserBatchLoader;
+import com.buguagaoshu.community.dto.QuestionContentDto;
+import com.buguagaoshu.community.dto.ReviewDetailDto;
 import com.buguagaoshu.community.enums.NotificationTypeEnum;
 import com.buguagaoshu.community.exception.CustomizeErrorCode;
 import com.buguagaoshu.community.exception.CustomizeException;
@@ -16,12 +18,16 @@ import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.CommentService;
 import com.buguagaoshu.community.service.NotificationService;
 import com.buguagaoshu.community.service.QuestionContentService;
+import com.buguagaoshu.community.service.SensitiveWordService;
 import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.TagClassService;
 import com.buguagaoshu.community.service.TopicService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -46,6 +53,9 @@ class ReviewServiceImplTest {
     private NotificationService notificationService;
     private SiteCacheService siteCache;
     private TopicService topicService;
+    private QuestionContentService questionContentService;
+    private UserBatchLoader userBatchLoader;
+    private SensitiveWordService sensitiveWordService;
     private ReviewServiceImpl service;
 
     private final User admin = user(99);
@@ -62,9 +72,16 @@ class ReviewServiceImplTest {
         notificationService = mock(NotificationService.class);
         siteCache = mock(SiteCacheService.class);
         topicService = mock(TopicService.class);
+        questionContentService = mock(QuestionContentService.class);
+        userBatchLoader = mock(UserBatchLoader.class);
+        sensitiveWordService = mock(SensitiveWordService.class);
+        // 列表与详情要装配作者信息，默认返回空映射避免 NPE
+        when(userBatchLoader.loadUsers(any())).thenReturn(Map.of());
         service = new ReviewServiceImpl(questionMapper, commentMapper, tagClassMapper,
                 reviewLogMapper, commentService, tagClassService, notificationService,
-                mock(QuestionContentService.class), mock(UserBatchLoader.class), siteCache, topicService);
+                questionContentService, userBatchLoader, siteCache, topicService, sensitiveWordService,
+                new com.buguagaoshu.community.component.SensitiveScanCache(
+                        30_000L, 8_000, 64, System::currentTimeMillis));
     }
 
     @Test
@@ -197,6 +214,37 @@ class ReviewServiceImplTest {
         verify(reviewLogMapper).insertSelective(log.capture());
         assertEquals("topic", log.getValue().getTargetType());
         assertEquals("话题简介不符合规范", log.getValue().getReason());
+    }
+
+    @Test
+    void questionDetailMarksSensitiveWordsPerSegment() {
+        when(questionMapper.selectOneById(10L)).thenReturn(question(10, 7, "Java"));
+        QuestionContentDto segment = new QuestionContentDto();
+        segment.setContent("这里有测试词");
+        when(questionContentService.visibleContents(eq(10L), eq(7L), isNull(), eq(true)))
+                .thenReturn(List.of(segment));
+        when(sensitiveWordService.findAll(anyString()))
+                .thenAnswer(inv -> {
+                    String text = inv.getArgument(0, String.class);
+                    return text != null && text.contains("测试") ? List.of("测试") : List.of();
+                });
+
+        ReviewDetailDto dto = service.detail("question", 10);
+
+        // 标题与正文都参与检测：标题不含命中词，段落 1 命中并单独标注
+        assertEquals(List.of("测试"), dto.getItem().getSensitiveWords());
+        assertEquals(List.of("测试"), dto.getContents().get(0).getSensitiveWords());
+    }
+
+    @Test
+    void questionDetailWithoutHitsReturnsEmptyList() {
+        when(questionMapper.selectOneById(10L)).thenReturn(question(10, 7, "Java"));
+        when(questionContentService.visibleContents(eq(10L), eq(7L), isNull(), eq(true)))
+                .thenReturn(List.of());
+
+        ReviewDetailDto dto = service.detail("question", 10);
+
+        assertEquals(0, dto.getItem().getSensitiveWords().size());
     }
 
     private static TagClass topic(long id) {

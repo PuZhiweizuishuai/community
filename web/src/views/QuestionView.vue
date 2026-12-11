@@ -249,7 +249,7 @@ function onCommentCreated() {
 
           <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ui-text-muted">
             <RouterLink
-              :to="`/user/${question.user?.userId}`"
+              :to="`/user/${question.user?.id}`"
               class="flex items-center gap-1.5 hover:text-indigo-600"
             >
               <Avatar :src="question.user?.headUrl" :name="question.user?.userName" :size="22" />

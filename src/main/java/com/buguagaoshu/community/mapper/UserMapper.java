@@ -1,5 +1,6 @@
 package com.buguagaoshu.community.mapper;
 
+import com.buguagaoshu.community.dto.MentionUserDto;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.model.UserBanStatus;
 import com.mybatisflex.core.BaseMapper;
@@ -153,6 +154,29 @@ public interface UserMapper extends BaseMapper<User> {
     @Select("<script>select " + DISPLAY_COLUMNS + " from users where userName in " +
             "<foreach collection='names' item='name' open='(' separator=',' close=')'>#{name}</foreach></script>")
     List<User> selectByUserNames(@Param("names") Collection<String> names);
+
+    /**
+     * @提及 候选（输入框里打 @ 后的联想列表）。
+     *
+     * <p>只做昵称前缀匹配：客户端选中候选人时只在光标处补写「昵称去掉已输入前缀」的剩余部分，
+     * 所以候选必须真是前缀，否则拼出来的 @文本会变成一个不存在的昵称。
+     * keyword 已由调用方按 LIKE 规则转义。
+     *
+     * <p>被封禁用户不出现在候选里（banType=0 才是正常状态）；按粉丝数排序，
+     * 让同名/同前缀时常用账号排在前面。
+     */
+    @Select("""
+            SELECT id, userId, userName, headUrl, simpleSelfIntroduction
+            FROM users
+            WHERE id <> #{selfId}
+              AND userName LIKE CONCAT(#{keyword}, '%') ESCAPE '\\\\'
+              AND banType = 0
+            ORDER BY fansCount DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<MentionUserDto> selectMentionCandidates(@Param("keyword") String keyword,
+                                                 @Param("selfId") long selfId,
+                                                 @Param("limit") int limit);
 
     // ------------------------------------------------------------------
     // 用户搜索：FULLTEXT(ngram) 布尔模式，保留 SQL

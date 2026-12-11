@@ -249,8 +249,8 @@ onMounted(load)
             <Avatar :src="member.headUrl" :name="member.userName" :size="30" />
             <div class="min-w-0 flex-1">
               <RouterLink
-                v-if="member.userCode"
-                :to="`/user/${member.userCode}`"
+                v-if="member.userId"
+                :to="`/user/${member.userId}`"
                 class="text-sm font-medium ui-text-strong hover:text-indigo-600"
               >
                 {{ member.userName || member.userCode }}

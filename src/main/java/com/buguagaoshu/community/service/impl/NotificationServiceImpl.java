@@ -18,6 +18,7 @@ import com.buguagaoshu.community.model.Question;
 import com.buguagaoshu.community.model.TagClass;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.NotificationService;
+import com.buguagaoshu.community.util.MentionUtil;
 import com.buguagaoshu.community.util.NotificationTextUtil;
 import com.buguagaoshu.community.util.NumberUtils;
 import com.buguagaoshu.community.util.StringUtil;
@@ -26,13 +27,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -46,12 +44,6 @@ public class NotificationServiceImpl implements NotificationService {
     private static final String ACTOR_USER = "user";
     private static final String ACTOR_SYSTEM = "system";
     private static final String ACTOR_SYSTEM_NAME = "系统";
-
-    /** @提及 解析：支持中英文、数字、下划线与连字符 */
-    private static final Pattern MENTION_PATTERN = Pattern.compile("@([\\p{L}\\p{N}_\\-]{2,20})");
-
-    /** 单条内容最多通知的被提及人数：防止刷屏式 @ 产生通知风暴 */
-    private static final int MAX_MENTION_NOTIFY = 5;
 
     private final NotificationMapper notificationMapper;
 
@@ -178,7 +170,7 @@ public class NotificationServiceImpl implements NotificationService {
                 notificationDTO.setActorType(ACTOR_USER);
                 notificationDTO.setNotifier(notification.getNotifier());
                 User notifier = userMap.get(notification.getNotifier());
-                notificationDTO.setNotifierId(notifier == null ? null : notifier.getUserId());
+                notificationDTO.setNotifierId(notifier == null ? null : notifier.getId());
                 notificationDTO.setNotifierName(notifier == null ? "已注销用户" : notifier.getUserName());
                 notificationDTO.setNotifierAvatar(notifier == null ? null : notifier.getHeadUrl());
             }
@@ -283,15 +275,8 @@ public class NotificationServiceImpl implements NotificationService {
         if (text == null || text.isEmpty() || notifierId <= 0) {
             return;
         }
-        Matcher matcher = MENTION_PATTERN.matcher(text);
-        Set<String> names = new LinkedHashSet<>();
-        while (matcher.find()) {
-            names.add(matcher.group(1));
-            // 文本中 @ 再多也只解析有限数量，避免一次内容触发大量查询
-            if (names.size() >= MAX_MENTION_NOTIFY * 4) {
-                break;
-            }
-        }
+        // 解析规则与前端、候选搜索保持一致，统一收敛在 MentionUtil
+        Set<String> names = MentionUtil.extractNames(text);
         if (names.isEmpty()) {
             return;
         }
@@ -305,9 +290,13 @@ public class NotificationServiceImpl implements NotificationService {
             if (user.getId() == notifierId) {
                 continue;
             }
+            // 同一内容的重复提交（如限时编辑后再次保存）不重复提醒同一个人
+            if (notificationMapper.existsMention(user.getId(), questionId, commentId)) {
+                continue;
+            }
             createSystemNotification(user.getId(), notifierId, questionId, commentId,
                     NotificationTypeEnum.MENTION.getType(), excerpt);
-            if (++sent >= MAX_MENTION_NOTIFY) {
+            if (++sent >= MentionUtil.MAX_NOTIFY) {
                 break;
             }
         }

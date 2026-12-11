@@ -5,7 +5,7 @@ import { splitTags, shortNumber, timeAgo } from '@/utils/format'
 import { useMetaStore } from '@/stores/meta'
 
 /** 后端某些列表可能没带作者，缺数据时退化为纯文本，避免出现 /user/undefined */
-const authorPath = (item) => (item.user?.userId ? `/user/${item.user.userId}` : null)
+const authorPath = (item) => (item.user?.id ? `/user/${item.user.id}` : null)
 
 defineProps({
   items: { type: Array, default: () => [] },

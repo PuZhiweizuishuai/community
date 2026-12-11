@@ -3,6 +3,7 @@ package com.buguagaoshu.community.controller.api;
 import com.buguagaoshu.community.dto.NotificationDTO;
 import com.buguagaoshu.community.dto.PaginationDto;
 import com.buguagaoshu.community.dto.ResultDTO;
+import com.buguagaoshu.community.enums.NotificationTypeEnum;
 import com.buguagaoshu.community.exception.CustomizeErrorCode;
 import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.mapper.NotificationMapper;
@@ -79,14 +80,11 @@ public class MessageApiController {
             if (!(typeValue instanceof Number type) || !(totalValue instanceof Number total)) {
                 continue;
             }
-            int code = type.intValue();
-            long count = total.longValue();
-            if (code <= 2) {
-                comment += count;
-            } else if (code <= 4) {
-                like += count;
-            } else {
-                system += count;
+            // 按枚举分栏归类：@提及(28) 属于「回复」栏，不能靠类型码区间判断
+            switch (NotificationTypeEnum.groupOf(type.intValue())) {
+                case REPLY -> comment += total.longValue();
+                case LIKE -> like += total.longValue();
+                default -> system += total.longValue();
             }
         }
         Map<String, Long> result = new LinkedHashMap<>();

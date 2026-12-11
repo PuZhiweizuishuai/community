@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 聊天室在线注册表：保证同一个账号同一时间只有一个浏览器窗口在聊天室里。
  *
- * <p>key 是用户 userId（不是昵称，昵称可能重复），value 记录该用户当前占用的
+ * <p>key 是用户主键 id（字符串化，不是昵称也不是账号），value 记录该用户当前占用的
  * STOMP sessionId 与前端生成的 clientToken。前端的 JOIN 消息带上 clientToken，
  * 被拒绝时服务端把同一个 token 原样发回，只有该窗口才会处理拒绝提示。
  */

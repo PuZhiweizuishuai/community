@@ -30,7 +30,7 @@ defineExpose({ renderBody })
   <aside class="side-panel">
     <section v-if="question.user" class="surface p-4">
       <h3 class="mb-3 section-title">发起人</h3>
-      <RouterLink :to="`/user/${question.user.userId}`" class="flex items-center gap-3">
+      <RouterLink :to="`/user/${question.user.id}`" class="flex items-center gap-3">
         <Avatar :src="question.user.headUrl" :name="question.user.userName" :size="44" />
         <div>
           <p class="font-medium ui-text-strong">{{ question.user.userName }}</p>

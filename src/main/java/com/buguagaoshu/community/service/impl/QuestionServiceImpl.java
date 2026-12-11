@@ -213,6 +213,12 @@ public class QuestionServiceImpl implements QuestionService {
             if (reviewRequired && oldQuestion.getReviewStatus() != ReviewStatusEnum.PENDING.getStatus()) {
                 notifyReviewSubmitted(question, false, forceReview);
             }
+            // 编辑后新加的 @提及 也要提醒；已经提醒过的人由 existsMention 判重，
+            // 进入审核时正文暂不可见，交给审核通过时统一发送
+            if (willBePublic) {
+                notificationService.notifyMentions(question.getQuestionId(), -1,
+                        question.getUserId(), questionText(question.getTitle(), contents));
+            }
             return rows;
         }
     }
@@ -379,7 +385,7 @@ public class QuestionServiceImpl implements QuestionService {
         for (Question question : questionList) {
             QuestionDto questionDto = new QuestionDto();
             BeanUtils.copyProperties(question, questionDto);
-            // 个人主页的问题列表同样需要作者信息，否则前端头像与 /user/{userId} 链接会变成 undefined
+            // 个人主页的问题列表同样需要作者信息，否则前端头像与 /user/{id} 链接会变成 undefined
             questionDto.setUser(userMap.get(question.getUserId()));
             questionDto.setTags(tagMap.getOrDefault(question.getQuestionId(), List.of()));
             questionDto.setTopicTitle(topicTitle(question.getTopicId()));

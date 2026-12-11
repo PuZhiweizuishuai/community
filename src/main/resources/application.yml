@@ -124,6 +124,13 @@ app:
     from: ${MAIL_FROM:}
   # 找回密码邮件中的前端链接地址
   frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+  review:
+    # 审核列表的敏感词复检缓存：只对长文生效，翻页 / 审核后 reload 时复用上次结果
+    # ttl 必须小于词库重载周期（60s），否则标注会比词库本身还旧；设为 0 关闭缓存
+    sensitive-cache:
+      ttl-seconds: ${REVIEW_SENSITIVE_CACHE_TTL_SECONDS:30}
+      min-length: ${REVIEW_SENSITIVE_CACHE_MIN_LENGTH:8000}
+      max-entries: ${REVIEW_SENSITIVE_CACHE_MAX_ENTRIES:2048}
 
 # HTTPS 不在应用层启用：生产由 Nginx 终止 TLS 并反代到本服务的 8080，
 # 应用侧只需 server.forward-headers-strategy=native（见上）以识别 X-Forwarded-Proto。

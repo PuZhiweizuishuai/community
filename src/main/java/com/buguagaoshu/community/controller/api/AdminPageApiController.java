@@ -112,14 +112,20 @@ public class AdminPageApiController {
         return ResultDTO.okOf(data);
     }
 
+    /** 后台用户列表：支持关键字、封禁状态、等级、角色与排序筛选 */
     @GetMapping("/users")
     @RequirePermission(PermissionCodes.ADMIN_USER)
     public ResultDTO<PaginationDto<User>> users(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "status", defaultValue = "all") String status,
+            @RequestParam(value = "power", defaultValue = "all") String power,
+            @RequestParam(value = "role", required = false) String role,
+            @RequestParam(value = "sort", defaultValue = "new") String sort,
             @RequestParam(value = "page", defaultValue = "1") String page,
             @RequestParam(value = "size", defaultValue = "20") String size,
             HttpServletRequest request) {
         AuthUtil.requireAdmin(request);
-        return ResultDTO.okOf(userService.getUserList(page, size));
+        return ResultDTO.okOf(userService.getAdminUserList(keyword, status, power, role, sort, page, size));
     }
 
     /** 用户登录历史：时间、IP、UA、前台/后台入口 */

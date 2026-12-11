@@ -40,8 +40,10 @@ public class ChatHandshakeInterceptor implements HandshakeInterceptor {
         if (request instanceof ServletServerHttpRequest servletRequest) {
             HttpSession session = servletRequest.getServletRequest().getSession(false);
             Object value = session == null ? null : session.getAttribute(AuthUtil.SESSION_USER);
-            if (value instanceof User user && user.getUserId() != null) {
-                attributes.put(ATTR_USER_ID, user.getUserId());
+            if (value instanceof User user && user.getId() > 0) {
+                // 聊天席位 key 就是用户主键（字符串化）：前端拿它直接拼 /user/{id}，
+                // 也不受账号改名/昵称重名影响
+                attributes.put(ATTR_USER_ID, String.valueOf(user.getId()));
                 attributes.put(ATTR_USER_NAME, user.getUserName());
                 attributes.put(ATTR_IMAGE, user.getHeadUrl());
                 return true;

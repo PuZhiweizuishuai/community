@@ -4,6 +4,7 @@ import com.buguagaoshu.community.dto.QuestionContentDto;
 import com.buguagaoshu.community.model.QuestionContent;
 import com.buguagaoshu.community.model.User;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface QuestionContentService {
@@ -17,6 +18,11 @@ public interface QuestionContentService {
      * 按顺序读取问题的原始段落（含明文密码，仅作者编辑回填使用）。
      */
     List<QuestionContent> listByQuestionId(long questionId);
+
+    /**
+     * 批量读取多个问题的段落：后台审核列表一次性做敏感词复检，避免逐条查询。
+     */
+    List<QuestionContent> listByQuestionIds(Collection<Long> questionIds);
 
     /**
      * 按当前访问者裁剪可见性：作者与管理员看全部；

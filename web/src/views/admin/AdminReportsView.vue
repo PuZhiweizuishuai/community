@@ -184,7 +184,7 @@ async function onHandled() {
               <td>
                 <RouterLink
                   v-if="item.reporterUserId"
-                  :to="`/user/${item.reporterUserId}`"
+                  :to="`/user/${item.reporterId}`"
                   class="line-clamp-1 text-xs hover:text-indigo-600"
                 >
                   {{ item.reporterName }}

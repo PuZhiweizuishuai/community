@@ -151,18 +151,21 @@ public class DiscoverApiController {
     }
 
     /**
-     * 个人主页（原 /user/{userId} 及 4 个 following 子页）。
+     * 个人主页（/user/{id} 及 4 个 following 子页）。
+     *
+     * <p>按用户主键 id 解析而不是账号字符串：主键不可变、无重名、无需 URL 编码，
+     * 站内所有用户链接（评论 @对象、通知发起人、聊天头像）都用它。
      *
      * @param tab posts | questions | topic | user | fans
      */
-    @GetMapping("/users/{userId}")
+    @GetMapping("/users/{id}")
     public ResultDTO<Map<String, Object>> userHome(
-            @PathVariable("userId") String userId,
+            @PathVariable("id") long id,
             @RequestParam(value = "page", defaultValue = "1") String page,
             @RequestParam(value = "size", defaultValue = "15") String size,
             @RequestParam(value = "tab", defaultValue = "posts") String tab,
             HttpServletRequest request) {
-        User user = userService.selectUserByUserId(userId);
+        User user = userService.selectUserById(id);
         if (user == null) {
             throw new CustomizeException(CustomizeErrorCode.NOT_FOUND);
         }

@@ -408,7 +408,7 @@ meta.loadAds('message')
             <RouterLink to="/settings" class="link-muted block">个人设置</RouterLink>
             <RouterLink
               v-if="session.user"
-              :to="`/user/${session.user.userId}`"
+              :to="`/user/${session.user.id}`"
               class="link-muted block"
               >我的主页</RouterLink
             >

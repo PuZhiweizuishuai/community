@@ -12,10 +12,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static com.buguagaoshu.community.model.table.SensitiveWordTableDef.SENSITIVE_WORD;
 
@@ -70,6 +73,30 @@ public class SensitiveWordServiceImpl implements SensitiveWordService {
             }
         }
         return null;
+    }
+
+    @Override
+    public List<String> findAll(String text) {
+        if (StringUtils.isBlank(text)) {
+            return List.of();
+        }
+        ensureLoaded();
+        String lower = text.toLowerCase(Locale.ROOT);
+        // 同一词条在长文中可能多次出现，这里按首次出现顺序去重
+        Set<String> hits = new LinkedHashSet<>();
+        for (int i = 0; i < lower.length(); i++) {
+            TrieNode node = root;
+            for (int j = i; j < lower.length(); j++) {
+                node = node.children.get(lower.charAt(j));
+                if (node == null) {
+                    break;
+                }
+                if (node.terminal != null) {
+                    hits.add(node.terminal);
+                }
+            }
+        }
+        return new ArrayList<>(hits);
     }
 
     @Override

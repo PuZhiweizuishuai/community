@@ -1,7 +1,9 @@
 package com.buguagaoshu.community.service.impl;
 
+import com.buguagaoshu.community.component.SensitiveScanCache;
 import com.buguagaoshu.community.component.UserBatchLoader;
 import com.buguagaoshu.community.dto.PaginationDto;
+import com.buguagaoshu.community.dto.QuestionContentDto;
 import com.buguagaoshu.community.dto.ReviewDetailDto;
 import com.buguagaoshu.community.dto.ReviewItemDto;
 import com.buguagaoshu.community.enums.NotificationTypeEnum;
@@ -17,12 +19,14 @@ import com.buguagaoshu.community.mapper.TagClassMapper;
 import com.buguagaoshu.community.model.Comment;
 import com.buguagaoshu.community.model.ContentReviewLog;
 import com.buguagaoshu.community.model.Question;
+import com.buguagaoshu.community.model.QuestionContent;
 import com.buguagaoshu.community.model.TagClass;
 import com.buguagaoshu.community.model.User;
 import com.buguagaoshu.community.service.CommentService;
 import com.buguagaoshu.community.service.NotificationService;
 import com.buguagaoshu.community.service.QuestionContentService;
 import com.buguagaoshu.community.service.ReviewService;
+import com.buguagaoshu.community.service.SensitiveWordService;
 import com.buguagaoshu.community.service.SiteCacheService;
 import com.buguagaoshu.community.service.TagClassService;
 import com.buguagaoshu.community.service.TopicService;
@@ -38,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,6 +72,8 @@ public class ReviewServiceImpl implements ReviewService {
     private static final int MAX_COMMENT_LENGTH = 5000;
     /** topics.reviewReason 列为 varchar(200) */
     private static final int MAX_TOPIC_REASON_LENGTH = 200;
+    /** 单条内容最多回传的敏感词数量，避免长文命中过多把界面撑爆 */
+    private static final int MAX_SENSITIVE_HINTS = 8;
 
     private final QuestionMapper questionMapper;
     private final CommentMapper commentMapper;
@@ -79,6 +86,8 @@ public class ReviewServiceImpl implements ReviewService {
     private final UserBatchLoader userBatchLoader;
     private final SiteCacheService siteCache;
     private final TopicService topicService;
+    private final SensitiveWordService sensitiveWordService;
+    private final SensitiveScanCache sensitiveScanCache;
 
     public ReviewServiceImpl(QuestionMapper questionMapper, CommentMapper commentMapper,
                              TagClassMapper tagClassMapper,
@@ -86,7 +95,8 @@ public class ReviewServiceImpl implements ReviewService {
                              TagClassService tagClassService, NotificationService notificationService,
                              QuestionContentService questionContentService,
                              UserBatchLoader userBatchLoader, SiteCacheService siteCache,
-                             TopicService topicService) {
+                             TopicService topicService, SensitiveWordService sensitiveWordService,
+                             SensitiveScanCache sensitiveScanCache) {
         this.questionMapper = questionMapper;
         this.commentMapper = commentMapper;
         this.tagClassMapper = tagClassMapper;
@@ -98,6 +108,8 @@ public class ReviewServiceImpl implements ReviewService {
         this.userBatchLoader = userBatchLoader;
         this.siteCache = siteCache;
         this.topicService = topicService;
+        this.sensitiveWordService = sensitiveWordService;
+        this.sensitiveScanCache = sensitiveScanCache;
     }
 
     @Override
@@ -144,9 +156,17 @@ public class ReviewServiceImpl implements ReviewService {
                 .collect(Collectors.toSet());
         Map<Long, User> userMap = userBatchLoader.loadUsers(userIds);
 
+        // 机审复检：一次取回本页全部正文，避免逐条查询；标题命中同样计入
+        Map<Long, List<QuestionContent>> contentMap = questionContentService
+                .listByQuestionIds(questions.stream().map(Question::getQuestionId).toList())
+                .stream().collect(Collectors.groupingBy(QuestionContent::getQuestionId));
+
         List<ReviewItemDto> items = new ArrayList<>(questions.size());
         for (Question question : questions) {
-            items.add(toItem(question, userMap));
+            items.add(toItem(question, userMap,
+                    contentMap.getOrDefault(question.getQuestionId(), List.of()),
+                    // 版本号做 key：审核动作后 reload 同一页，未改动的条目直接命中缓存
+                    SensitiveScanCache.questionKey(question.getQuestionId(), question.getAlterTime())));
         }
         return pagination(items, count, param);
     }
@@ -255,10 +275,20 @@ public class ReviewServiceImpl implements ReviewService {
             if (question == null) {
                 throw new CustomizeException(CustomizeErrorCode.REVIEW_NOT_FOUND);
             }
-            dto.setItem(toItem(question, loadUsers(question.getUserId(), question.getReviewerId())));
+            // 详情只读一条、正文已经加载，单次扫描成本可忽略，不走缓存
+            dto.setItem(toItem(question, loadUsers(question.getUserId(), question.getReviewerId()), List.of(), null));
             // 管理员审核必须看到全部正文，包括密码可见/回复可见段落
-            dto.setContents(questionContentService.visibleContents(
-                    question.getQuestionId(), question.getUserId(), null, true));
+            List<QuestionContentDto> visible = questionContentService.visibleContents(
+                    question.getQuestionId(), question.getUserId(), null, true);
+            List<String> texts = new ArrayList<>(visible.size() + 1);
+            texts.add(question.getTitle());
+            for (QuestionContentDto segment : visible) {
+                // 逐段标注命中位置，审核员可直接定位到具体段落
+                segment.setSensitiveWords(scanSensitive(segment.getContent()));
+                texts.add(segment.getContent());
+            }
+            dto.getItem().setSensitiveWords(scanSensitive(texts.toArray(new String[0])));
+            dto.setContents(visible);
             return dto;
         }
 
@@ -489,7 +519,8 @@ public class ReviewServiceImpl implements ReviewService {
         throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR);
     }
 
-    private ReviewItemDto toItem(Question question, Map<Long, User> userMap) {
+    private ReviewItemDto toItem(Question question, Map<Long, User> userMap, List<QuestionContent> contents,
+                                 String cacheKey) {
         ReviewItemDto item = baseItem(question.getQuestionId(), ReviewTargetTypeEnum.QUESTION,
                 question.getUserId(), question.getReviewerId(), userMap);
         item.setQuestionId(question.getQuestionId());
@@ -505,6 +536,13 @@ public class ReviewServiceImpl implements ReviewService {
         }
         item.setReviewReason(question.getReviewReason());
         item.setReviewSuggestion(question.getReviewSuggestion());
+        // 机审复检：标题 + 全部正文段落一起检测（阅后即焚的段落也算在内，避免绕过）
+        List<String> texts = new ArrayList<>(contents.size() + 1);
+        texts.add(question.getTitle());
+        for (QuestionContent content : contents) {
+            texts.add(content.getContent());
+        }
+        item.setSensitiveWords(sensitiveHits(cacheKey, texts.toArray(new String[0])));
         return item;
     }
 
@@ -527,6 +565,7 @@ public class ReviewServiceImpl implements ReviewService {
             item.setReviewTime(StringUtil.foematTime(topic.getReviewTime()));
         }
         item.setReviewReason(topic.getReviewReason());
+        item.setSensitiveWords(scanSensitive(topic.getTitle(), topic.getSimpleDesc()));
         return item;
     }
 
@@ -545,6 +584,7 @@ public class ReviewServiceImpl implements ReviewService {
         }
         item.setReviewReason(comment.getReviewReason());
         item.setReviewSuggestion(comment.getReviewSuggestion());
+        item.setSensitiveWords(scanSensitive(comment.getContent()));
         return item;
     }
 
@@ -565,6 +605,50 @@ public class ReviewServiceImpl implements ReviewService {
             item.setReviewerName(reviewer.getUserName());
         }
         return item;
+    }
+
+    /**
+     * 机审复检：按当前词库重新检测标题与正文，返回去重后的命中词。
+     *
+     * <p>不依赖入库时的判定结果——词库是随时维护的，审核员看到的应当是最新命中情况；
+     * 历史待审内容也会因此被重新标记。
+     */
+    private List<String> scanSensitive(String... texts) {
+        Set<String> words = new LinkedHashSet<>();
+        for (String text : texts) {
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            for (String word : sensitiveWordService.findAll(text)) {
+                words.add(word);
+                if (words.size() >= MAX_SENSITIVE_HINTS) {
+                    return new ArrayList<>(words);
+                }
+            }
+        }
+        return new ArrayList<>(words);
+    }
+
+    /**
+     * 带缓存的复检：只有长文（超过配置阈值）才进缓存，短文本直接扫描。
+     *
+     * @param cacheKey 内容版本 key，传 null 表示不走缓存
+     */
+    private List<String> sensitiveHits(String cacheKey, String... texts) {
+        int total = 0;
+        for (String text : texts) {
+            total += text == null ? 0 : text.length();
+        }
+        if (cacheKey == null || !sensitiveScanCache.cacheable(total)) {
+            return scanSensitive(texts);
+        }
+        List<String> cached = sensitiveScanCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        List<String> hits = scanSensitive(texts);
+        sensitiveScanCache.put(cacheKey, hits);
+        return hits;
     }
 
     private Map<Long, User> loadUsers(long... ids) {

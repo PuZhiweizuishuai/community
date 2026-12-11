@@ -2,6 +2,8 @@ package com.buguagaoshu.community.dto;
 
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 审核列表项：问题与评论共用，type 区分具体对象。
  */
@@ -71,4 +73,10 @@ public class ReviewItemDto {
     private String image;
 
     private String reviewerName;
+
+    /**
+     * 机审命中的敏感词（标题 + 正文重新检测，未命中为空列表）。
+     * 仅后台审核使用，用于在列表与详情中提醒审核员重点核查。
+     */
+    private List<String> sensitiveWords;
 }

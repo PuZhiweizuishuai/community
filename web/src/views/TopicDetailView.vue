@@ -182,7 +182,7 @@ async function saveTags() {
             <RouterLink
               v-for="moderator in moderators"
               :key="moderator.id"
-              :to="`/user/${moderator.userCode}`"
+              :to="`/user/${moderator.userId}`"
               class="flex items-center gap-1 hover:text-indigo-600"
             >
               <Avatar :src="moderator.headUrl" :name="moderator.userName" :size="20" />
@@ -339,7 +339,7 @@ async function saveTags() {
             <h3 class="section-title mb-3">吧务团队</h3>
             <ul class="space-y-2">
               <li v-for="moderator in moderators" :key="moderator.id">
-                <RouterLink :to="`/user/${moderator.userCode}`" class="flex items-center gap-2 text-sm hover:text-indigo-600">
+                <RouterLink :to="`/user/${moderator.userId}`" class="flex items-center gap-2 text-sm hover:text-indigo-600">
                   <Avatar :src="moderator.headUrl" :name="moderator.userName" :size="28" />
                   <span class="ui-text-strong">{{ moderator.userName }}</span>
                   <span class="badge badge-xs" :class="moderator.role === 'owner' ? 'badge-primary' : 'badge-ghost'">

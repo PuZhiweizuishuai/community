@@ -157,7 +157,8 @@ class NotificationServiceImplTest {
         assertEquals("Replier", dto.getNotifierName());
         // 列表要带上真实头像与评论 id，前端才能显示照片、点进主页、就地回复
         assertEquals("/image/head/nohead.png", dto.getNotifierAvatar());
-        assertEquals("replier", dto.getNotifierId());
+        // 发起人用主键（bigint），前端据此拼 /user/{id}
+        assertEquals(8L, dto.getNotifierId());
         assertEquals(274L, dto.getCommentId());
         assertEquals("我也想知道", dto.getCommentContent());
     }

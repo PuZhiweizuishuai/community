@@ -100,7 +100,7 @@ const bottomTabs = computed(() => [
   ...(canPublish.value ? [{ label: '发起', to: '/publish', icon: SquarePen, primary: true, active: active('/publish') }] : []),
   {
     label: session.loggedIn ? '我的' : '登录',
-    to: session.loggedIn ? `/user/${session.user?.userId}` : '/sign-in',
+    to: session.loggedIn ? `/user/${session.user?.id}` : '/sign-in',
     icon: UserRound,
     active:
       route.path.startsWith('/user/') ||
@@ -204,7 +204,7 @@ const bottomTabs = computed(() => [
               <span v-if="session.power === 2" class="badge badge-warning badge-xs ml-1">VIP</span>
               <span v-if="session.banned" class="badge badge-error badge-xs ml-1">已封禁</span>
             </li>
-            <li><RouterLink :to="`/user/${session.user?.userId}`"><UserRound class="size-4" />我的主页</RouterLink></li>
+            <li><RouterLink :to="`/user/${session.user?.id}`"><UserRound class="size-4" />我的主页</RouterLink></li>
             <li><RouterLink to="/messages"><Bell class="size-4" />消息通知</RouterLink></li>
             <li v-if="meta.chatEnabled"><RouterLink to="/chat/room"><MessageCircleMore class="size-4" />聊天室</RouterLink></li>
             <li><RouterLink to="/settings"><Settings class="size-4" />个人设置</RouterLink></li>

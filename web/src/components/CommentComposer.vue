@@ -2,6 +2,9 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { commentApi } from '@/api'
 import Captcha from '@/components/Captcha.vue'
+import MentionSuggest from '@/components/MentionSuggest.vue'
+import { useMentionSuggest } from '@/composables/useMentionSuggest'
+import { mentionQuery, textareaCaretRect } from '@/utils/mentions'
 
 const props = defineProps({
   questionId: { type: Number, required: true },
@@ -22,9 +25,67 @@ const errorText = ref('')
 const textareaRef = ref(null)
 
 const placeholder = computed(() => {
-  if (props.topLevel) return '友善地表达你的观点…'
-  return props.targetName ? `回复 @${props.targetName}…` : '友善地表达你的观点…'
+  if (props.topLevel) return '友善地表达你的观点…（输入 @ 可以提及他人）'
+  return props.targetName ? `回复 @${props.targetName}…` : '友善地表达你的观点…（输入 @ 可以提及他人）'
 })
+
+// @提及：普通 textarea 需要自己算光标坐标与替换已输入的昵称前缀
+const mentionSuggest = useMentionSuggest()
+const {
+  open: mentionOpen,
+  items: mentionItems,
+  active: mentionActive,
+  position: mentionPosition,
+  loading: mentionLoading,
+} = mentionSuggest
+
+/** 光标前出现 `@前缀` 时展开候选；多选/无 @ 时收起 */
+function syncMention() {
+  const el = textareaRef.value
+  if (!el) return
+  if (el.selectionStart !== el.selectionEnd) {
+    mentionSuggest.close()
+    return
+  }
+  const trigger = mentionQuery(el.value.slice(0, el.selectionStart))
+  if (!trigger) {
+    mentionSuggest.close()
+    return
+  }
+  mentionSuggest.request(trigger.query, textareaCaretRect(el))
+}
+
+function insertMention(user) {
+  const el = textareaRef.value
+  if (!el || !user?.userName) return
+  const start = el.selectionStart
+  const typed = mentionSuggest.query.value || ''
+  // 把「@ + 已输入前缀」整段换成完整昵称：前缀大小写不一致时也不会拼错
+  const tokenStart = Math.max(0, start - typed.length)
+  const next = `${el.value.slice(0, tokenStart)}${user.userName} ${el.value.slice(el.selectionEnd)}`
+  content.value = next
+  mentionSuggest.close()
+  nextTick(() => {
+    el.focus()
+    const caret = tokenStart + user.userName.length + 1
+    el.setSelectionRange(caret, caret)
+  })
+}
+
+function onKeydown(event) {
+  // 发送快捷键优先，避免联想层把 Ctrl+Enter 当成「选中候选」
+  if (event.ctrlKey || event.metaKey) {
+    mentionSuggest.close()
+    return
+  }
+  if (!mentionOpen.value) return
+  const action = mentionSuggest.handleKey(event)
+  if (!action) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (action === 'pick') insertMention(mentionItems.value[mentionActive.value])
+  if (action === 'close') mentionSuggest.close()
+}
 
 onMounted(() => nextTick(() => textareaRef.value?.focus?.()))
 
@@ -42,6 +103,7 @@ async function submit() {
       captcha: captcha.value,
     })
     content.value = ''
+    mentionSuggest.close()
     emit('created', created)
   } catch (err) {
     errorText.value = err?.message || '发布失败，请稍后重试'
@@ -64,8 +126,21 @@ async function submit() {
       maxlength="5000"
       class="textarea textarea-bordered w-full min-h-[6.5rem] resize-y text-sm focus:outline-none sm:min-h-[4.5rem]"
       :placeholder="placeholder"
-      @keydown.ctrl.enter.prevent="submit"
-      @keydown.meta.enter.prevent="submit"
+      @input="syncMention"
+      @keydown.exact="onKeydown"
+      @keydown.ctrl.enter.exact.prevent="submit"
+      @keydown.meta.enter.exact.prevent="submit"
+      @click="syncMention"
+      @blur="mentionSuggest.close()"
+    />
+    <MentionSuggest
+      :open="mentionOpen"
+      :items="mentionItems"
+      :active="mentionActive"
+      :position="mentionPosition"
+      :loading="mentionLoading"
+      @select="insertMention(mentionItems[$event])"
+      @update:active="mentionSuggest.setActive"
     />
     <p v-if="errorText" class="mt-1.5 text-xs text-error">{{ errorText }}</p>
     <div class="mt-2 flex flex-wrap items-center gap-2">

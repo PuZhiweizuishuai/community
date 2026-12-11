@@ -1,5 +1,118 @@
 # 更新日志（Changelog）
 
+## 2026-12-11 · 用户主页统一改为按主键 id 访问
+
+### 背景
+
+主页原来用账号字符串（`users.userId`，如 `ZHIWEIpu`）做路由参数。账号虽然也不能改，但它是可读字符串、也是登录凭据的一部分（写在 URL 里等于公开一半的登录名），并且和「昵称」这套展示名混在一起容易误读。@提及 还没上线，没有历史分享链接负担，这次一次性把站内所有用户标识切到不可变的主键 `users.id`（bigint），不做兼容层。
+
+### 后端
+
+- `GET /api/users/{id}`：个人主页改为主键查询（`selectUserById`），`GET /api/users/{id}/block`（拉黑状态 / 拉黑 / 取消）同步改为主键。
+- `CommentServiceImpl`：回复对象的 `targetUrl` 改为 `/user/{目标用户 id}`。
+- `NotificationDTO.notifierId` 由账号字符串改为 `Long`（发起人主键），消息中心直接拼 `/user/{id}`。
+- 聊天室席位 key 改为主键字符串（`ChatHandshakeInterceptor`）：在线成员与消息里的 `id` 因此就是主键，前端头像链接与「我」标记不再依赖账号；同一账号单窗口的约束不变（key 只是换成了更稳定的标识）。
+- `MentionUserDto`：`id` 用于拼 `/user/{id}`，`userId`（账号）只保留给候选列表展示，不再进入链接。
+
+### 前端
+
+- 路由 `/user/:id`；`UserView` 的参数、拉黑接口、tab 跳转全部改为主键，并新增「用户不存在或已被删除」空状态——旧账号型链接或不存在的 id 不再渲染半张空页，而是给出明确提示。
+- 全站 20+ 处用户链接统一取各 DTO 的主键字段：`User.id`、`AdminCommentDto.authorId`、`ReviewItemDto.authorId`、`ContentReportDto.reporterId`、`TopicMemberDto.userId`、`TopicModeratorDto.userId`。
+- 注册页账号输入框提示由「用于个人主页地址」改为「用于登录，注册后不可修改」。
+- `@提及` 的解析结果直接用 `id` 拼链接（`/user/9`），昵称重名、改名都不影响链接有效性。
+
+### 验证
+
+- `mvn -o test` 140 例全绿；`vite build`、ESLint 通过。
+- `/api/users/9` 返回正确用户，`/api/users/ZHIWEIpu` 直接 400（不做兼容）。
+- Edge 实测：`/user/9` 正常渲染；`/user/ZHIWEIpu`、`/user/999999` 显示「用户不存在或已被删除」；页面内所有 `a[href^="/user/"]` 均为数字（`/user/12`、`/user/6`、`/user/1`…）；正文 `@蒲致威` 渲染为 `/user/9`；聊天室在线成员头像指向 `/user/12` 且「我」标记正确；通知接口 `notifierId` 返回数字 `9`（原为 `ZHIWEIpu`）。
+
+## 2026-12-11 · 评论区与发帖支持 @提及用户
+
+### 问题
+
+1. 正文和评论里写 `@昵称` 只是一段普通文字：读者点不进对方主页，被提及的人也收不到任何提醒。
+2. 想提及某人得自己把昵称一字不差地敲进去，遇到重名/相近昵称无从选择。
+
+### 后端
+
+- `util/MentionUtil`：把「@昵称」的解析规则收敛到一处（中英文 / 数字 / 下划线 / 连字符，2~20 字，与原 `NotificationServiceImpl` 内的正则一致），提供 `extractNames` 与 `isMentionable`。通知解析、候选搜索、前端渲染三处共用同一套规则。
+- 新增 `GET /api/mentions/suggest?keyword=`：输入 @ 后的联想候选。按**昵称前缀**匹配（前端选中后只在光标处补写剩余部分，候选不是前缀就拼不出正确结果），排除自己与封禁用户，按粉丝数排序，最多 8 条；昵称含空格/标点的用户无法从正文中切分，直接过滤掉。需要登录。
+- 新增 `GET /api/mentions/resolve?names=a,b,c`：把正文里的昵称批量解析成 `{userId, userName, headUrl}`。匿名读者也要能看到可点击的 @链接，所以该接口公开，单次上限 30 个昵称。
+- `UserMapper#selectMentionCandidates`：`userName LIKE 'kw%'` 前缀查询，关键词按 LIKE 规则转义（昵称允许下划线，用户输入的 `_` 必须按字面量匹配）。
+- `Flyway V24`：给 `users.userName` 补普通索引（之前只有 userId / email 唯一键，前缀联想每次都全表扫描）；用 `information_schema` 判断后动态建索引，兼容中断重跑。
+- 通知分栏按语义归类：`NotificationTypeEnum` 新增 `Group`（REPLY / LIKE / SYSTEM）与 `codesOf`。@提及（type 28）虽然类型码大于系统消息起点，但属于「有人直接找我」，现在统一进「回复」栏——列表与未读计数都改走分栏集合，不再用 `type <= 2` / `type >= 5` 区间判断（之前提及的未读被算进了系统消息）。
+- `NotificationServiceImpl#notifyMentions`：改用 `MentionUtil`，并加同一内容判重（`NotificationMapper#existsMention`）——评论限时编辑后重新保存不会给同一人重复发同一条提醒。
+
+### 前端
+
+- `utils/mentions.js`：与后端同规则的 `mentionQuery`（光标前是否为 `@前缀`）、`linkifyMentions`（把能解析到的 `@昵称` 包成 `/user/{id}` 链接）、`resolveMentionUsers`（按小写昵称缓存 + 微批合并，一屏多条评论只发一次请求，未注册昵称缓存为 `null` 不重复问）。
+- `composables/useMentionSuggest.js` + `components/MentionSuggest.vue`：候选浮层（头像 + 昵称 + @账号 + 一句话介绍），fixed 定位跟随光标、空间不够自动翻到上方，`z-index: 1100` 盖住 daisyUI 弹窗；键盘上/下移动、Enter/Tab 选中、Esc 关闭，回车在浮层打开时只选中不换行。
+- `VditorEditor`：新增 `mention` 开关（默认开），在 IR 编辑区监听 `input` / `compositionend` 读取光标前文本触发联想；选中候选时若前缀已输入则只用 `insertValue` 补剩余部分，大小写不一致时退化为「选中光标前 N 个字符 + `insertText`」整体替换。IR 编辑区根节点本身是 `<pre class="vditor-reset">`，判断「是否在代码块里」时要排除它，否则代码块判断永远成立。
+- `CommentComposer`（二级回复、消息中心就地回复）：textarea 没有光标坐标 API，用同样式的隐藏镜像 + 零宽标记量出光标位置；选中候选时整段替换 `@前缀`。
+- `MarkdownView`：渲染完成后补链。Vditor 的 Lute 是按需异步加载的，`preview` 的 `after` 回调触发时正文可能还是空的，所以额外用 MutationObserver 监听正文落地后再补一次；补链动作自身引起的 DOM 变化会被忽略，不会死循环。@链接点击走前端路由，不整页刷新。
+- `main.css`：正文 `@昵称` 用品牌浅底小胶囊（`--brand-soft` / `--brand-strong`），与普通链接区分；浮层样式走设计令牌，浅色 / 暗色自动适配。
+
+### 验证
+
+- `mvn -o test`、`npm run build`、ESLint 通过。
+- 接口：`/api/mentions/resolve` 对 `蒲致威, SmokeTest, nobody_here` 返回 2 个命中（大小写不敏感）、未知昵称不返回；`/api/mentions/suggest` 空关键词返回按粉丝排序的热门用户，`@` 前缀被清洗，`ma` 只匹配昵称不匹配登录 ID；未登录请求 suggest 返回 401。
+- 端到端（Edge + 真实会话）：评论正文里的 `@蒲致威` 渲染成指向 `/user/ZHIWEIpu` 的链接且点击不刷新页面、`@nobody_xyz` 保持纯文本；发表一条含提及的评论后只为真实用户生成 1 条 type 28 通知；发帖页三个正文编辑器、评论区主输入框、二级回复 textarea 三处均能弹出候选并用 Enter 补全为 `@蒲致威 `；暗色模式下浮层与 @胶囊可读。
+- 测试数据（两条测试评论、对应通知、临时改过的测试账号密码）已全部还原。
+
+## 2026-12-11 · 用户管理支持筛选并统一后台列表样式；内容审核高亮敏感词命中
+
+### 问题
+
+1. 后台用户列表只有「全部用户」一张裸表格，没法按用户名 / 账号 / 邮箱、封禁状态、等级、角色查找；样式还停留在旧的单卡片 + 下拉菜单，和已经重构过的问题管理、评论管理不是一套观感。
+2. 内容审核列表只按提交时间排序，机审转人审（命中敏感词）的条目和普通待审混在一起，审核员看不出哪条需要重点核查。
+
+### 后端
+
+- `SensitiveWordService#findAll(text)`：DFA 一次扫描返回文本命中的全部词条（按出现顺序去重），供审核标注使用；原有 `contains / firstHit` 不动。
+- `ReviewService` / `ReviewServiceImpl`
+  - 审核列表在读取时按**当前词库**复检：问题取「标题 + 全部正文段落」（本页正文一次批量取回，不逐条查库）、评论取原文、话题取名称 + 简介；
+  - 命中词写入 `ReviewItemDto.sensitiveWords`（去重后最多 8 个），`ReviewDetailDto` 的问题详情再逐段写入 `QuestionContentDto.sensitiveWords`，前端据此定位到具体段落。
+  - 读时检测而不是读入库时的判定结果：词库随时在维护，审核员看到的应当是最新命中情况，历史待审内容也会被重新标记。
+- `QuestionContentService#listByQuestionIds`：后台列表批量读取正文段落。
+- `UserService#getAdminUserList` + `GET /api/admin/users`：新增 `keyword`（用户名 / 账号 / 邮箱）、`status`（`normal` / `temporary` / `permanent` / `banned`）、`power`（`1` / `2`）、`role`（角色编码）、`sort`（`new` / `old` / `active`）参数。封禁 / 等级 / 角色都放在旁表，统一用 `EXISTS` 子查询过滤，既不产生重复行也不用 `DISTINCT`；临时封禁按 `banEndTime` 实时判定，与 `UserBanService.isBanned` 同口径。
+- 单测：`ReviewServiceImplTest` 增加「详情逐段标注命中词」「无命中返回空列表」两例。
+
+### 前端
+
+- `views/admin/AdminUsersView.vue` 按后台统一范式重写：页头 `surface`（渐变图标 + 说明 + 刷新）、筛选 `surface`（状态胶囊 + `共 N 位用户` + 关键词 join 搜索 + 等级 / 角色 / 排序下拉 + 重置筛选）、表格 `surface`（空状态 / 加载行 / `Pagination`）。
+  - 新增「用户详情」弹窗：头像、账号、角色、等级、封禁状态与原因、注册 / 最近登录、关注 / 粉丝，以及分配角色、登录历史、封禁 / 解封快捷入口。
+  - 操作列改成「查看图标 + 管理下拉」，并给列固定宽度，避免窄屏时按钮被挤成竖排；
+  - 筛选项默认值统一为空串，URL 只保留真正生效的条件（`?status=temporary&sort=active`），刷新与前进后退都能还原。
+- `views/admin/AdminReviewsView.vue`
+  - 命中敏感词的行加左侧琥珀强调条 + 浅底，标题前加警示图标，行内标「命中敏感词」徽章与前两个命中词（其余折叠为「等 N 个」）；
+  - 筛选栏显示「本页命中敏感词 N 条」，提示优先处理；
+  - 详情弹窗顶部固定提示条列出全部命中词，问题正文中标黄对应段落。
+- 颜色一律用 daisyUI 主题色（`bg-warning/10`、`border-warning/50`、`text-warning`、`bg-error/10`）。本项目主题靠 `<html data-theme>` 切换，没有配置 `dark:` 变体（它按 `prefers-color-scheme` 生效），写 `dark:` 在手动切主题时会失效。
+
+### 验证
+
+- `mvn -o test` 全绿（`ReviewServiceImplTest` 12 例）；`npm run build`、ESLint 通过。
+- 筛选 SQL 在测试库逐条验证：等级 VIP 3 条、正常 13 条、永久 / 临时封禁 0 条、按角色 13 条、关键词 7 条、组合条件 0 条。
+- Edge 实测：等级 = VIP 命中 3 条、状态 = 临时封禁显示空状态、搜索 `mao` 命中 2 条、排序与 URL 同步正常；审核列表的命中行、详情提示条与逐段标注在浅色 / 暗色下均可读（临时插入敏感词与待审数据验证后已还原）。
+
+### 追加：长文复检缓存 `SensitiveScanCache`
+
+复检本身很便宜（实测 5 000 字符单条 0.043 ms、一页 20 条 0.86 ms；5 万字符极端单条 0.5 ms），但**审核动作后的 `reload()` 会把同一页 20 条里的 19 条重复扫一遍**。因此给列表路径加一层本地缓存，详情路径不加（单条、正文已加载，一次扫描可忽略）。
+
+- 新增 `component/SensitiveScanCache`：`ConcurrentHashMap` + 到期时间，**不进 Redis**（一次往返 0.3~1 ms 正好抵消要省的扫描时间）。
+- key 用**内容版本号**而不是内容哈希：`q:{questionId}:{alterTime}` / `c:{commentId}:{modifiedTime}`——编辑即换 key，**零主动失效**；对 5 万字正文算哈希本身要 0.1 ms，也不划算。
+- 空列表是有效结果（「扫过且未命中」），不能被当成未命中，否则缓存等于失效。
+- 只缓存超过阈值的长文：评论最长 5 000 字符，永远走直扫，避免「查缓存比扫描还贵」。
+- 内存上界：`max-entries` 满了先清过期项，仍超限就整体清空（冷数据重建只要 0.5 ms，不值得做 LRU）。
+- TTL 默认 **30 秒**，小于词库自身的重载周期（60 秒），保证标注不会比词库还旧；`ttl-seconds: 0` 可随时关闭缓存。
+- 配置项：`app.review.sensitive-cache.ttl-seconds / min-length / max-entries`（`REVIEW_SENSITIVE_CACHE_*` 环境变量可覆盖）。
+- 单测 `SensitiveScanCacheTest` 5 例：命中（含空列表语义）、到期失效并顺手清理、版本变化换 key 不读到旧结果、短文本不进缓存、关闭开关与容量上限。
+
+### 验证（追加部分）
+
+`mvn -o test` 135 个用例全绿（新增 `SensitiveScanCacheTest` 5 例），应用启动装配正常。
+
 ## 2026-11-30 · 正文超链接恢复蓝色，外链改为新标签页打开
 
 ### 问题

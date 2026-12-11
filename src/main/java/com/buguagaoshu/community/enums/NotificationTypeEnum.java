@@ -131,6 +131,21 @@ public enum NotificationTypeEnum {
         SYSTEM
     }
 
+    /**
+     * 消息中心的分栏归属。
+     *
+     * <p>按语义分组而不是按类型码区间：{@link #MENTION} 的类型码 28 大于系统消息的起点 5，
+     * 但它其实是一次「有人直接找我」的互动，应该出现在「回复」栏而不是「系统」栏。
+     */
+    public enum Group {
+        /** 回复 / 提及：直接指向我的内容 */
+        REPLY,
+        /** 点赞 */
+        LIKE,
+        /** 系统与审核类通知 */
+        SYSTEM
+    }
+
     private final int type;
     private final String name;
     private final Actor actor;
@@ -204,5 +219,36 @@ public enum NotificationTypeEnum {
     /** 标签审核通知：没有可跳转的详情页，outerId 为占位值 */
     public static boolean isTagType(int type) {
         return type == TAG_REVIEW_PASS.type || type == TAG_REVIEW_REJECT.type;
+    }
+
+    /**
+     * 当前类型所属的消息中心分栏。
+     */
+    public Group group() {
+        return switch (this) {
+            case REPLY_QUESTION, REPLY_COMMENT, MENTION -> Group.REPLY;
+            case LIKE_QUESTION, LIKE_COMMENT -> Group.LIKE;
+            default -> Group.SYSTEM;
+        };
+    }
+
+    /** 按类型码取分栏，未知类型归入系统消息 */
+    public static Group groupOf(int type) {
+        NotificationTypeEnum item = typeOf(type);
+        return item == null ? Group.SYSTEM : item.group();
+    }
+
+    /**
+     * 某一分栏包含的全部类型码，供 SQL 的 IN 条件使用。
+     * 新增通知类型时只改 {@link #group()}，列表与未读计数会自动跟上。
+     */
+    public static java.util.List<Integer> codesOf(Group group) {
+        java.util.List<Integer> codes = new java.util.ArrayList<>();
+        for (NotificationTypeEnum item : values()) {
+            if (item.group() == group) {
+                codes.add(item.type);
+            }
+        }
+        return codes;
     }
 }

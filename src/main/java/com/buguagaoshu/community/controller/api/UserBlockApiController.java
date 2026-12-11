@@ -21,7 +21,7 @@ import java.util.Map;
  * 用户拉黑：拉黑后双方的内容与评论互相不可见。
  */
 @RestController
-@RequestMapping("/api/users/{userId}/block")
+@RequestMapping("/api/users/{id}/block")
 public class UserBlockApiController {
 
     private final UserBlockService userBlockService;
@@ -35,31 +35,31 @@ public class UserBlockApiController {
 
     /** 当前是否已拉黑该用户（用于个人主页按钮状态） */
     @GetMapping
-    public ResultDTO<Map<String, Object>> status(@PathVariable("userId") String userId,
+    public ResultDTO<Map<String, Object>> status(@PathVariable("id") long id,
                                                  HttpServletRequest request) {
         User me = AuthUtil.requireUser(request);
-        User target = requireTarget(userId);
+        User target = requireTarget(id);
         return ResultDTO.okOf(Map.of("blocked", userBlockService.isBlocked(me.getId(), target.getId())));
     }
 
     @PostMapping
-    public ResultDTO<Object> block(@PathVariable("userId") String userId, HttpServletRequest request) {
+    public ResultDTO<Object> block(@PathVariable("id") long id, HttpServletRequest request) {
         User me = AuthUtil.requireUser(request);
-        User target = requireTarget(userId);
+        User target = requireTarget(id);
         userBlockService.block(me.getId(), target.getId());
         return ResultDTO.okOf();
     }
 
     @DeleteMapping
-    public ResultDTO<Object> unblock(@PathVariable("userId") String userId, HttpServletRequest request) {
+    public ResultDTO<Object> unblock(@PathVariable("id") long id, HttpServletRequest request) {
         User me = AuthUtil.requireUser(request);
-        User target = requireTarget(userId);
+        User target = requireTarget(id);
         userBlockService.unblock(me.getId(), target.getId());
         return ResultDTO.okOf();
     }
 
-    private User requireTarget(String userId) {
-        User target = userService.selectUserByUserId(userId);
+    private User requireTarget(long id) {
+        User target = userService.selectUserById(id);
         if (target == null) {
             throw new CustomizeException(CustomizeErrorCode.NOT_FOUND);
         }

@@ -26,13 +26,21 @@ import static com.buguagaoshu.community.model.table.NotificationTableDef.NOTIFIC
 @Mapper
 public interface NotificationMapper extends BaseMapper<Notification> {
 
-    /** 回复类通知类型码上界（REPLY_QUESTION / REPLY_COMMENT） */
-    int LAST_REPLY_TYPE = NotificationTypeEnum.REPLY_COMMENT.getType();
-    /** 点赞类通知类型码（LIKE_QUESTION / LIKE_COMMENT） */
-    int FIRST_LIKE_TYPE = NotificationTypeEnum.LIKE_QUESTION.getType();
-    int LAST_LIKE_TYPE = NotificationTypeEnum.LIKE_COMMENT.getType();
-    /** 系统通知类型码下界 */
-    int FIRST_SYSTEM_TYPE = NotificationTypeEnum.SYSTEM_NOTIFICATION.getType();
+    /**
+     * 各分栏的类型码集合。按语义分组取（回复栏含 @提及，尽管它的类型码 28 大于系统消息的起点），
+     * 新增类型时只改 {@link NotificationTypeEnum#group()}。
+     */
+    static java.util.List<Integer> replyCodes() {
+        return NotificationTypeEnum.codesOf(NotificationTypeEnum.Group.REPLY);
+    }
+
+    static java.util.List<Integer> likeCodes() {
+        return NotificationTypeEnum.codesOf(NotificationTypeEnum.Group.LIKE);
+    }
+
+    static java.util.List<Integer> systemCodes() {
+        return NotificationTypeEnum.codesOf(NotificationTypeEnum.Group.SYSTEM);
+    }
 
     /** 未读总数 */
     default long getAllNotificationNoReadNumber(long receiver) {
@@ -48,46 +56,58 @@ public interface NotificationMapper extends BaseMapper<Notification> {
     /** 未读回复数 */
     default long getNoReadCommentCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.le(LAST_REPLY_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(replyCodes()))
                 .and(NOTIFICATION.STATUS.eq(0)));
     }
 
     /** 未读点赞数 */
     default long getNoReadLikeCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(FIRST_LIKE_TYPE, LAST_LIKE_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(likeCodes()))
                 .and(NOTIFICATION.STATUS.eq(0)));
     }
 
     /** 未读系统通知数 */
     default long getNoReadSystemCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.ge(FIRST_SYSTEM_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(systemCodes()))
                 .and(NOTIFICATION.STATUS.eq(0)));
     }
 
     /** 回复总数 */
     default long getAllCommentCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.le(LAST_REPLY_TYPE)));
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(replyCodes())));
     }
 
     /** 点赞总数 */
     default long getAllLikeCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(FIRST_LIKE_TYPE, LAST_LIKE_TYPE)));
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(likeCodes())));
     }
 
     /** 系统通知总数 */
     default long getAllSystemCount(long receiver) {
         return selectCountByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.ge(FIRST_SYSTEM_TYPE)));
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(systemCodes())));
     }
 
     /** 某类型未读数 */
     default long getNotificationAndTypeNumber(long receiver, int type) {
         return selectCountByQuery(QueryWrapper.create()
                 .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.STATUS.eq(0)).and(NOTIFICATION.TYPE.eq(type)));
+    }
+
+    /**
+     * 同一份内容里是否已经提醒过该用户：评论限时编辑后重新保存会再次解析 @，
+     * 不判重会让被提及人重复收到一模一样的消息。
+     */
+    default boolean existsMention(long receiver, long outerId, long commentId) {
+        return selectCountByQuery(QueryWrapper.create()
+                .where(NOTIFICATION.RECEIVER.eq(receiver))
+                .and(NOTIFICATION.TYPE.eq(NotificationTypeEnum.MENTION.getType()))
+                .and(NOTIFICATION.OUTER_ID.eq(outerId))
+                .and(NOTIFICATION.COMMENT_ID.eq(commentId))) > 0;
     }
 
     /** 未读数按类型聚合：一次查询替代回复/点赞/系统三次 COUNT */
@@ -97,21 +117,21 @@ public interface NotificationMapper extends BaseMapper<Notification> {
     /** 回复通知列表 */
     default List<Notification> getAllCommentNotification(long page, long size, long receiver) {
         return selectListByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.le(LAST_REPLY_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(replyCodes()))
                 .orderBy(NOTIFICATION.ID.desc()).limit(page, size));
     }
 
     /** 点赞通知列表 */
     default List<Notification> getAllLikeNotification(long page, long size, long receiver) {
         return selectListByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(FIRST_LIKE_TYPE, LAST_LIKE_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(likeCodes()))
                 .orderBy(NOTIFICATION.ID.desc()).limit(page, size));
     }
 
     /** 系统通知列表 */
     default List<Notification> getAllSystemNotification(long page, long size, long receiver) {
         return selectListByQuery(QueryWrapper.create()
-                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.ge(FIRST_SYSTEM_TYPE))
+                .where(NOTIFICATION.RECEIVER.eq(receiver)).and(NOTIFICATION.TYPE.in(systemCodes()))
                 .orderBy(NOTIFICATION.ID.desc()).limit(page, size));
     }
 
