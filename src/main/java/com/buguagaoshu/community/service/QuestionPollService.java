@@ -18,9 +18,10 @@ import java.util.List;
  */
 public interface QuestionPollService {
 
-    /** 单次最多可选数量上限 / 选项数量上限 */
+    /** 单次最多可选数量上限 / 选项数量上限 / 标题长度上限 */
     int MAX_CHOICES = 20;
     int MAX_OPTIONS = 20;
+    int MAX_TITLE_LENGTH = 100;
 
     /**
      * 随问题一起保存投票设置：新建问题或编辑时调用。

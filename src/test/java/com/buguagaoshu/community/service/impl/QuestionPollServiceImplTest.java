@@ -7,6 +7,7 @@ import com.buguagaoshu.community.exception.CustomizeException;
 import com.buguagaoshu.community.mapper.QuestionPollMapper;
 import com.buguagaoshu.community.model.QuestionPoll;
 import com.buguagaoshu.community.model.QuestionPollBallot;
+import com.buguagaoshu.community.service.QuestionPollService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -280,5 +281,43 @@ class QuestionPollServiceImplTest {
 
         assertNull(service.getForQuestion(9L, 100L));
         assertFalse(service.hasPoll(9L));
+    }
+
+    @Test
+    void pollTitleIsTrimmedAndPersisted() {
+        when(pollMapper.selectByQuestionId(9L)).thenReturn(null);
+        when(pollMapper.insertPoll(any())).thenReturn(1);
+        QuestionPollCreateDto createDto = dto(0, 1, 0L, 0, "A", "B");
+        createDto.setTitle("  你更想听哪个主题？  ");
+
+        service.saveForQuestion(9L, createDto);
+
+        ArgumentCaptor<QuestionPoll> captor = ArgumentCaptor.forClass(QuestionPoll.class);
+        verify(pollMapper).insertPoll(captor.capture());
+        assertEquals("你更想听哪个主题？", captor.getValue().getTitle());
+    }
+
+    @Test
+    void pollTitleWithoutValueFallsBackToEmptyString() {
+        when(pollMapper.selectByQuestionId(9L)).thenReturn(null);
+        when(pollMapper.insertPoll(any())).thenReturn(1);
+
+        service.saveForQuestion(9L, dto(0, 1, 0L, 0, "A", "B"));
+
+        ArgumentCaptor<QuestionPoll> captor = ArgumentCaptor.forClass(QuestionPoll.class);
+        verify(pollMapper).insertPoll(captor.capture());
+        assertEquals("", captor.getValue().getTitle());
+    }
+
+    @Test
+    void overlongPollTitleIsRejected() {
+        when(pollMapper.selectByQuestionId(9L)).thenReturn(null);
+        QuestionPollCreateDto createDto = dto(0, 1, 0L, 0, "A", "B");
+        createDto.setTitle("长".repeat(QuestionPollService.MAX_TITLE_LENGTH + 1));
+
+        CustomizeException e = assertThrows(CustomizeException.class,
+                () -> service.saveForQuestion(9L, createDto));
+        assertTrue(e.getMessage().contains("投票标题"));
+        verify(pollMapper, never()).insertPoll(any());
     }
 }

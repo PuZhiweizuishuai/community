@@ -81,6 +81,7 @@ public class QuestionPollServiceImpl implements QuestionPollService {
         QuestionPollDto dto = new QuestionPollDto();
         dto.setPollId(poll.getPollId());
         dto.setQuestionId(poll.getQuestionId());
+        dto.setTitle(poll.getTitle() == null ? "" : poll.getTitle());
         dto.setSelectionMode(poll.getSelectionMode());
         dto.setMaxChoices(poll.getMaxChoices());
         dto.setEndTime(poll.getEndTime());
@@ -160,6 +161,7 @@ public class QuestionPollServiceImpl implements QuestionPollService {
 
         QuestionPoll poll = new QuestionPoll();
         poll.setQuestionId(questionId);
+        poll.setTitle(normalizeTitle(dto.getTitle()));
         poll.setSelectionMode(multiple ? QuestionPoll.MODE_MULTIPLE : QuestionPoll.MODE_SINGLE);
         poll.setMaxChoices(maxChoices);
         poll.setEndTime(endTime);
@@ -170,6 +172,16 @@ public class QuestionPollServiceImpl implements QuestionPollService {
         poll.setCreateTime(System.currentTimeMillis());
         poll.setOptionsForInsert(options);
         return poll;
+    }
+
+    /** 投票标题：去首尾空白，超长直接拒绝（与 DTO 上的 @Size 双保险） */
+    private String normalizeTitle(String raw) {
+        String title = raw == null ? "" : raw.trim();
+        if (title.length() > MAX_TITLE_LENGTH) {
+            throw new CustomizeException(CustomizeErrorCode.PARAM_ERROR.getCode(),
+                    "投票标题不能超过 " + MAX_TITLE_LENGTH + " 个字符");
+        }
+        return title;
     }
 
     /** 多选上限：最少 1、最多选项数；用户填了更大的值就按选项数收敛 */

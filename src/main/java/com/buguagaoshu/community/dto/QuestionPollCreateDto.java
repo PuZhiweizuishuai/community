@@ -15,6 +15,10 @@ import java.util.List;
 @Data
 public class QuestionPollCreateDto {
 
+    /** 投票标题，不填则展示为「投票」 */
+    @Size(max = 100, message = "投票标题不能超过 100 个字符")
+    private String title;
+
     /** 0 单选，1 多选 */
     @Min(value = 0, message = "投票方式不正确")
     @Max(value = 1, message = "投票方式不正确")

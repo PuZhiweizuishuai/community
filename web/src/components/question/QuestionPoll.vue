@@ -27,6 +27,9 @@ const toast = useToastStore()
 const selected = ref([])
 const submitting = ref(false)
 
+/** 投票标题由作者自定义，没填时回退成「投票」 */
+const title = computed(() => (props.poll?.title || '').trim() || '投票')
+
 const multiple = computed(() => Number(props.poll?.selectionMode) === 1)
 const maxChoices = computed(() => Math.max(1, Number(props.poll?.maxChoices || 1)))
 const voters = computed(() => Number(props.poll?.voterCount || 0))
@@ -103,9 +106,9 @@ async function submit() {
 
 <template>
   <!-- 不加 surface：投票卡嵌在问题卡片里，再套一层边框会显得两层框叠在一起 -->
-  <section class="mt-5">
+  <section class="mt-5 mb-6">
     <div class="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-      <h2 class="section-title">投票</h2>
+      <h2 class="section-title">{{ title }}</h2>
       <span class="badge badge-sm badge-outline ui-border">{{ multiple ? '多选' : '单选' }}</span>
       <span v-if="multiple" class="text-xs ui-text-muted">最多选 {{ maxChoices }} 项</span>
       <span class="ml-auto flex items-center gap-1 text-xs ui-text-muted">

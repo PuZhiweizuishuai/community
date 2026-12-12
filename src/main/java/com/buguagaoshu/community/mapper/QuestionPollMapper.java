@@ -22,7 +22,7 @@ import java.util.List;
 @Mapper
 public interface QuestionPollMapper {
 
-    String POLL_COLUMNS = "pollId, questionId, selectionMode, maxChoices, endTime, "
+    String POLL_COLUMNS = "pollId, questionId, title, selectionMode, maxChoices, endTime, "
             + "resultVisibility, optionCount, voterCount, createTime";
 
     // ------------------------------------------------------------------
@@ -35,14 +35,14 @@ public interface QuestionPollMapper {
     @Select("select " + POLL_COLUMNS + " from question_polls where pollId=#{pollId}")
     QuestionPoll selectById(@Param("pollId") long pollId);
 
-    @Insert("insert into question_polls(questionId, selectionMode, maxChoices, endTime, resultVisibility, "
-            + "optionCount, voterCount, createTime) values(#{questionId}, #{selectionMode}, #{maxChoices}, "
+    @Insert("insert into question_polls(questionId, title, selectionMode, maxChoices, endTime, resultVisibility, "
+            + "optionCount, voterCount, createTime) values(#{questionId}, #{title}, #{selectionMode}, #{maxChoices}, "
             + "#{endTime}, #{resultVisibility}, #{optionCount}, #{voterCount}, #{createTime})")
     @Options(useGeneratedKeys = true, keyProperty = "pollId", keyColumn = "pollId")
     int insertPoll(QuestionPoll poll);
 
     /** 编辑时更新设置（仅在还没有人投票时允许） */
-    @Update("update question_polls set selectionMode=#{selectionMode}, maxChoices=#{maxChoices}, "
+    @Update("update question_polls set title=#{title}, selectionMode=#{selectionMode}, maxChoices=#{maxChoices}, "
             + "endTime=#{endTime}, resultVisibility=#{resultVisibility}, optionCount=#{optionCount} "
             + "where pollId=#{pollId}")
     int updateSettings(QuestionPoll poll);

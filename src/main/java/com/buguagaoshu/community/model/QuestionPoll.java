@@ -27,6 +27,9 @@ public class QuestionPoll {
 
     private long questionId;
 
+    /** 投票标题，空串表示未设置，展示侧回退为「投票」 */
+    private String title;
+
     private int selectionMode;
 
     /** 多选时最多可选数量；单选固定为 1 */

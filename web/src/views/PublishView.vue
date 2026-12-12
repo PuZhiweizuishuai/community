@@ -80,6 +80,7 @@ async function loadTopicById(id) {
 // 投票设置：单选 / 多选、最多可选、截止时间、结果可见性、选项列表
 // ---------------------------------------------------------------------------
 const pollEnabled = ref(false)
+const pollTitle = ref('') // 可选标题，留空时展示为「投票」
 const pollMode = ref(0) // 0 单选 1 多选
 const pollMax = ref(2)
 const pollUseDeadline = ref(false)
@@ -95,6 +96,7 @@ const filledPollOptions = computed(() => pollOptions.value.map((item) => item.tr
 
 function resetPoll() {
   pollEnabled.value = false
+  pollTitle.value = ''
   pollMode.value = 0
   pollMax.value = 2
   pollUseDeadline.value = false
@@ -167,6 +169,7 @@ function buildPollPayload() {
     }
   }
   return {
+    title: pollTitle.value.trim(),
     selectionMode: multiplePoll.value ? 1 : 0,
     maxChoices,
     endTime,
@@ -231,6 +234,7 @@ async function loadEdit() {
   pollEnabled.value = !!existingPoll
   pollLocked.value = !!existingPoll && !!existingPoll.hasVotes
   if (existingPoll) {
+    pollTitle.value = existingPoll.title || ''
     pollMode.value = Number(existingPoll.selectionMode || 0)
     pollMax.value = Number(existingPoll.maxChoices || 2)
     pollUseDeadline.value = Number(existingPoll.endTime || 0) > 0
@@ -640,6 +644,22 @@ async function submit() {
             >
               <Info class="mt-0.5 size-4 shrink-0" />
               已经有人参与投票，投票设置与选项都不能再修改（与主流社区一致）。如需调整请删除帖子后重新发布。
+            </div>
+
+            <div>
+              <div class="mb-1.5 flex items-center justify-between">
+                <p class="text-xs font-medium ui-text-base">投票标题</p>
+                <span class="text-xs ui-text-muted">{{ pollTitle.length }} / 100</span>
+              </div>
+              <input
+                v-model="pollTitle"
+                type="text"
+                maxlength="100"
+                class="input input-bordered input-sm w-full focus:outline-none"
+                placeholder="例如：你更希望下一期讲哪个主题？（不填则显示为「投票」）"
+                :disabled="pollLocked"
+              />
+              <p class="mt-1.5 text-xs ui-text-muted">最多 100 字，留空时详情页显示为「投票」。</p>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2">

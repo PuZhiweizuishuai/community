@@ -18,6 +18,9 @@ public class QuestionPollDto {
 
     private long questionId;
 
+    /** 投票标题，空串表示未设置，展示侧回退为「投票」 */
+    private String title;
+
     /** 0 单选，1 多选 */
     private int selectionMode;
 

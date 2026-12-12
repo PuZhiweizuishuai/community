@@ -1,5 +1,28 @@
 # 更新日志（Changelog）
 
+## 2026-12-12 · 投票标题、详情页间距、关于页 Gitee
+
+### 数据模型（Flyway V27）
+
+- `question_polls` 增加 `title varchar(100) not null default ''`：空串表示作者没填，展示侧回退为「投票」；列变更用 `information_schema` 判断，可安全重跑。
+
+### 后端
+
+- `QuestionPoll` / `QuestionPollCreateDto` / `QuestionPollDto` 增加 `title`；`QuestionPollMapper.POLL_COLUMNS`、`insertPoll`、`updateSettings` 同步带上这一列。
+- `QuestionPollServiceImpl#prepare` 用 `normalizeTitle` 去首尾空白并卡 100 字上限（`QuestionPollService.MAX_TITLE_LENGTH`，与 DTO 上的 `@Size` 双保险）；`getForQuestion` 把标题回传给前端。
+
+### 前端
+
+- `PublishView`：投票区块顶部新增「投票标题」输入框（`maxlength=100` + 字数提示），编辑已有投票时回填；`buildPollPayload` 带上 `title`。已有人投票时与其他设置一样只读。
+- `QuestionPoll`：标题改由 `poll.title` 提供，未填回退「投票」。
+- `QuestionView`：投票卡片底部增加 `mb-6`，解决投票区块与下方标签「挨在一起」的问题（之前投票没有下外边距）。
+- `AboutView`：联系我卡片补上 Gitee 仓库入口，与 GitHub 并排。
+
+### 验证
+
+- `mvn -DskipTests compile`、`vite build`、ESLint 通过；`QuestionPollServiceImplTest` 19 例全绿（新增 3 例：标题去首尾空白、缺省空串、超 100 字拒绝）。
+- V27 在测试库执行两次（第二次为 no-op），`question_polls.title` 列存在且默认空串。
+
 ## 2026-12-11 · 投票类型帖子
 
 ### 数据模型（Flyway V26）

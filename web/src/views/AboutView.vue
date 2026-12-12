@@ -20,7 +20,10 @@ import { assetUrl } from '@/api'
         <div class="rounded-lg border ui-border p-4">
           <h2 class="flex items-center gap-1.5 font-semibold ui-text-strong"><Mail class="size-4 ui-text-brand" />联系我</h2>
           <p class="mt-1 text-xs ui-text-base">puzhiweipuzhiwei@foxmail.com</p>
-          <a href="https://github.com/PuZhiweizuishuai/community" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-0.5 text-xs ui-text-brand">GitHub 仓库 <ArrowUpRight class="size-3" /></a>
+          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a href="https://github.com/PuZhiweizuishuai/community" target="_blank" rel="noopener" class="inline-flex items-center gap-0.5 text-xs ui-text-brand">GitHub 仓库 <ArrowUpRight class="size-3" /></a>
+            <a href="https://gitee.com/puzhiweizuishuai/community-bbs" target="_blank" rel="noopener" class="inline-flex items-center gap-0.5 text-xs ui-text-brand">Gitee 仓库 <ArrowUpRight class="size-3" /></a>
+          </div>
         </div>
         <div class="rounded-lg border ui-border p-4">
           <h2 class="flex items-center gap-1.5 font-semibold ui-text-strong"><Code class="size-4 ui-text-brand" />技术栈</h2>
